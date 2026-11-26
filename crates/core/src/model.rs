@@ -114,3 +114,9 @@ pub enum AttrValue {
     StringFragment(String),
     JsxExpression(String),
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JsxAttribute {
+    pub name: String,
+    pub value: AttrValue,
+}
