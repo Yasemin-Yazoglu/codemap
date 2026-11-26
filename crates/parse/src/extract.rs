@@ -49,6 +49,7 @@ pub fn extract(path: &str, source: &str) -> Result<FileIndex> {
         directive: directive_of(root, source.as_bytes()),
         symbols: ex.symbols,
         imports: ex.imports,
+        jsx: Vec::new(),
     })
 }
 

@@ -105,6 +105,7 @@ pub struct FileIndex {
     pub directive: Directive,
     pub symbols: Vec<Symbol>,
     pub imports: Vec<Import>,
+    pub jsx: Vec<JsxElement>,
 }
 
 // Jsx attribute values
@@ -128,3 +129,4 @@ pub struct JsxElement {
     pub attributes: Vec<JsxAttribute>,
     pub parent: Option<usize>,
 }
+
