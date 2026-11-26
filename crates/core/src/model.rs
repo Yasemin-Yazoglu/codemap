@@ -120,3 +120,11 @@ pub struct JsxAttribute {
     pub name: String,
     pub value: AttrValue,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JsxElement {
+    pub name: String,
+    pub line: u32,
+    pub attributes: Vec<JsxAttribute>,
+    pub parent: Option<usize>,
+}
