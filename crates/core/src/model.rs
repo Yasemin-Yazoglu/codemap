@@ -106,3 +106,11 @@ pub struct FileIndex {
     pub symbols: Vec<Symbol>,
     pub imports: Vec<Import>,
 }
+
+// Jsx attribute values
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AttrValue {
+    None,
+    StringFragment(String),
+    JsxExpression(String),
+}
