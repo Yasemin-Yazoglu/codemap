@@ -30,6 +30,7 @@ pub fn extract(path: &str, source: &str) -> Result<FileIndex> {
         symbols: Vec::new(),
         imports: Vec::new(),
         pending: Vec::new(),
+        jsx: Vec::new(),
     };
     for i in 0..root.named_child_count() {
         let Some(node) = root.named_child(i) else {
@@ -42,6 +43,7 @@ pub fn extract(path: &str, source: &str) -> Result<FileIndex> {
         }
     }
     ex.apply_pending();
+    ex.extract_self_closing_elements(root);
 
     Ok(FileIndex {
         path: path.to_string(),
@@ -49,7 +51,7 @@ pub fn extract(path: &str, source: &str) -> Result<FileIndex> {
         directive: directive_of(root, source.as_bytes()),
         symbols: ex.symbols,
         imports: ex.imports,
-        jsx: Vec::new(),
+        jsx: ex.jsx,
     })
 }
 
@@ -97,6 +99,7 @@ struct Extractor<'a> {
     imports: Vec<Import>,
     /// `(local name, exported-as name)` from `export { a as b }` / `export default a`.
     pending: Vec<(String, String)>,
+    jsx: Vec<JsxElement>,
 }
 
 impl<'a> Extractor<'a> {
@@ -349,6 +352,28 @@ impl<'a> Extractor<'a> {
             }
         }
     }
+
+    // Selbstschließende JSX-Elemente erkennen
+    fn extract_self_closing_elements(&mut self, node: Node) {
+        let mut cursor = node.walk();
+        
+        for child in node.children(&mut cursor) {
+            if child.kind() == "jsx_self_closing_element" {
+                let element = JsxElement {
+                    name: self.field_text(child, "name").expect("Cannot retrieve name"),
+                    line: child.start_position().row as u32 + 1,
+                    attributes: Vec::new(),
+                    parent: None,
+                    in_attribute: None,
+                };
+
+                self.jsx.push(element);
+            }
+
+            // Recursive call
+            self.extract_self_closing_elements(child);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -485,5 +510,17 @@ mod tests {
         )
         .unwrap();
         assert!(f.symbols.iter().any(|s| s.name == "Ok"));
+    }
+
+    #[test]
+    fn parse_jsx() {
+        let f = extract(
+            "a.tsx",
+            "export function A() { return <XAxis dataKey=\"month\" />; }",
+        )
+        .unwrap();
+
+        assert_eq!(f.jsx.len(), 1);
+        assert_eq!(f.jsx[0].name, "XAxis");
     }
 }
