@@ -128,5 +128,56 @@ pub struct JsxElement {
     pub line: u32,
     pub attributes: Vec<JsxAttribute>,
     pub parent: Option<usize>,
+    pub in_attribute: Option<String>,
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_tooltip_example_by_hand() {
+        let elements: Vec<JsxElement> = vec![
+            JsxElement {
+                name: "BarChart".to_string(),
+                line: 9,
+                attributes: vec![
+                    JsxAttribute {
+                        name: "width".to_string(),
+                        value: AttrValue::JsxExpression(600.to_string()),
+                    },
+                    JsxAttribute {
+                        name: "height".to_string(),
+                        value: AttrValue::JsxExpression(300.to_string()),
+                    },
+                    JsxAttribute {
+                        name: "data".to_string(),
+                        value: AttrValue::JsxExpression("data".to_string()),
+                    }
+                ],
+                parent: None,
+                in_attribute: None,
+            },
+            JsxElement {
+                name: "Tooltip".to_string(),
+                line: 12,
+                attributes: vec![
+                    JsxAttribute {
+                        name: "content".to_string(),
+                        value: AttrValue::JsxExpression("<CustomTooltip />".to_string()),
+                    }
+                ],
+                parent: Some(0),
+                in_attribute: None,
+            },
+            JsxElement {
+                name: "CustomTooltip".to_string(),
+                line: 12,
+                attributes: Vec::new(),
+                parent: Some(1),
+                in_attribute: Some("content".to_string()),
+            },
+        ];
+        assert_eq!(elements[2].in_attribute, Some("content".to_string()));
+    }
+}
