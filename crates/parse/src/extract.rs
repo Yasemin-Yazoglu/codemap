@@ -359,17 +359,16 @@ impl<'a> Extractor<'a> {
         
         for child in node.children(&mut cursor) {
             if child.kind() == "jsx_self_closing_element" {
-                let element = JsxElement {
-                    name: self.field_text(child, "name").expect("Cannot retrieve name"),
-                    line: child.start_position().row as u32 + 1,
-                    attributes: Vec::new(),
-                    parent: None,
-                    in_attribute: None,
-                };
-
-                self.jsx.push(element);
+                if let Some(name) = self.field_text(child, "name") {
+                    self.jsx.push(JsxElement {
+                        name,
+                        line: child.start_position().row as u32 + 1,
+                        attributes: Vec::new(), // TODO
+                        parent: None,   // TODO
+                        in_attribute: None, // TODO
+                    });
+                }
             }
-
             // Recursive call
             self.extract_self_closing_elements(child);
         }
