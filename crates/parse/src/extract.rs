@@ -358,6 +358,7 @@ impl<'a> Extractor<'a> {
         let mut cursor = node.walk();
         
         for child in node.children(&mut cursor) {
+            let mut parent_index = current;
             if matches!(child.kind(), "jsx_self_closing_element" | "jsx_opening_element" ) {
                 if let Some(name) = self.field_text(child, "name") {
                     let index = self.jsx.len();
@@ -371,10 +372,11 @@ impl<'a> Extractor<'a> {
                     if child.kind() == "jsx_opening_element" {
                         current = Some(index);
                     }
+                    parent_index = Some(index);
                 }
             }
             // Recursive call
-            self.extract_jsx(child, current);
+            self.extract_jsx(child, parent_index);
         }
     }
 }
@@ -541,5 +543,24 @@ mod tests {
 
         assert_eq!(f.jsx[0].parent, None);
         assert_eq!(f.jsx[1].parent, Some(0));
+    }
+
+    #[test]
+    fn parse_jsx_with_element_as_attribute_content() {
+        let f = extract(
+            "a.tsx",
+            "export function A() { return <BarChart><Tooltip content={<CustomTooltip />} /></BarChart>; }",
+        )
+        .unwrap();
+
+        assert_eq!(f.jsx.len(), 3);
+        assert_eq!(f.jsx[0].name, "BarChart");
+        assert_eq!(f.jsx[1].name, "Tooltip");
+        assert_eq!(f.jsx[2].name, "CustomTooltip");
+
+        // Parent relationships
+        assert_eq!(f.jsx[0].parent, None);
+        assert_eq!(f.jsx[1].parent, Some(0));
+        assert_eq!(f.jsx[2].parent, Some(1));
     }
 }
