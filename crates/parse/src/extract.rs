@@ -43,7 +43,7 @@ pub fn extract(path: &str, source: &str) -> Result<FileIndex> {
         }
     }
     ex.apply_pending();
-    ex.extract_self_closing_elements(root);
+    ex.extract_jsx(root);
 
     Ok(FileIndex {
         path: path.to_string(),
@@ -353,12 +353,11 @@ impl<'a> Extractor<'a> {
         }
     }
 
-    // Selbstschließende JSX-Elemente erkennen
-    fn extract_self_closing_elements(&mut self, node: Node) {
+    fn extract_jsx(&mut self, node: Node) {
         let mut cursor = node.walk();
         
         for child in node.children(&mut cursor) {
-            if child.kind() == "jsx_self_closing_element" {
+            if matches!(child.kind(), "jsx_self_closing_element" | "jsx_opening_element" ) {
                 if let Some(name) = self.field_text(child, "name") {
                     self.jsx.push(JsxElement {
                         name,
@@ -370,7 +369,7 @@ impl<'a> Extractor<'a> {
                 }
             }
             // Recursive call
-            self.extract_self_closing_elements(child);
+            self.extract_jsx(child);
         }
     }
 }
@@ -521,5 +520,18 @@ mod tests {
 
         assert_eq!(f.jsx.len(), 1);
         assert_eq!(f.jsx[0].name, "XAxis");
+    }
+
+    #[test]
+    fn parse_jsx_with_children() {
+        let f = extract(
+            "a.tsx",
+            "export function A() { return <BarChart><XAxis /></BarChart>; }",
+        )
+        .unwrap();
+
+        assert_eq!(f.jsx.len(), 2);
+        assert_eq!(f.jsx[0].name, "BarChart");
+        assert_eq!(f.jsx[1].name, "XAxis");
     }
 }
