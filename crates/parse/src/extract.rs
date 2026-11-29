@@ -43,7 +43,7 @@ pub fn extract(path: &str, source: &str) -> Result<FileIndex> {
         }
     }
     ex.apply_pending();
-    ex.extract_jsx(root);
+    ex.extract_jsx(root, None);
 
     Ok(FileIndex {
         path: path.to_string(),
@@ -353,23 +353,28 @@ impl<'a> Extractor<'a> {
         }
     }
 
-    fn extract_jsx(&mut self, node: Node) {
+    fn extract_jsx(&mut self, node: Node, parent: Option<usize>) {
+        let mut current = parent;
         let mut cursor = node.walk();
         
         for child in node.children(&mut cursor) {
             if matches!(child.kind(), "jsx_self_closing_element" | "jsx_opening_element" ) {
                 if let Some(name) = self.field_text(child, "name") {
+                    let index = self.jsx.len();
                     self.jsx.push(JsxElement {
                         name,
                         line: child.start_position().row as u32 + 1,
                         attributes: Vec::new(), // TODO
-                        parent: None,   // TODO
+                        parent: current,
                         in_attribute: None, // TODO
                     });
+                    if child.kind() == "jsx_opening_element" {
+                        current = Some(index);
+                    }
                 }
             }
             // Recursive call
-            self.extract_jsx(child);
+            self.extract_jsx(child, current);
         }
     }
 }
@@ -533,5 +538,8 @@ mod tests {
         assert_eq!(f.jsx.len(), 2);
         assert_eq!(f.jsx[0].name, "BarChart");
         assert_eq!(f.jsx[1].name, "XAxis");
+
+        assert_eq!(f.jsx[0].parent, None);
+        assert_eq!(f.jsx[1].parent, Some(0));
     }
 }
