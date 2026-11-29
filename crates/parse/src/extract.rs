@@ -353,6 +353,45 @@ impl<'a> Extractor<'a> {
         }
     }
 
+    fn jsx_attributes(&self, element: Node) -> Vec<JsxAttribute> {
+        let mut attrs: Vec<JsxAttribute> = Vec::new();
+        let mut cursor = element.walk();
+
+        for child in element.children(&mut cursor) {
+            if child.kind() != "jsx_attribute" {
+                continue;
+            }
+
+            let Some(name_node) = child.named_child(0) else { continue };
+            let name = self.text(name_node).to_string();
+
+            let mut value = AttrValue::None;
+
+
+            if let Some(value_node) = child.named_child(1) {
+                match value_node.kind() {
+                    "jsx_expression" => { 
+                        let Some(first_named_child) = value_node.named_child(0) else { continue };
+                        value = AttrValue::JsxExpression(self
+                            .text(first_named_child)
+                            .to_string());
+                    },
+                    "string" => { 
+                        value = AttrValue::StringFragment(self
+                            .text(value_node)
+                            .trim_matches(|c| c == '"' || c == '\'')
+                            .to_string()) 
+                    },
+                    _ => {}
+                }
+            }
+
+            attrs.push(JsxAttribute { name, value });
+        }
+
+        attrs
+    }
+
     fn extract_jsx(&mut self, node: Node, parent: Option<usize>) {
         let mut current = parent;
         let mut cursor = node.walk();
@@ -365,7 +404,7 @@ impl<'a> Extractor<'a> {
                     self.jsx.push(JsxElement {
                         name,
                         line: child.start_position().row as u32 + 1,
-                        attributes: Vec::new(), // TODO
+                        attributes: self.jsx_attributes(child),
                         parent: current,
                         in_attribute: None, // TODO
                     });
@@ -562,5 +601,24 @@ mod tests {
         assert_eq!(f.jsx[0].parent, None);
         assert_eq!(f.jsx[1].parent, Some(0));
         assert_eq!(f.jsx[2].parent, Some(1));
+    }
+
+    #[test]
+    fn jsx_attributes() {
+        let f = extract(
+            "a.tsx",
+            "export function A() { return <Foo a=\"x\" b={y} c />; }",
+        )
+        .unwrap();
+
+        assert_eq!(f.jsx[0].attributes.len(), 3);
+
+        assert_eq!(f.jsx[0].attributes[0].name, "a");
+        assert_eq!(f.jsx[0].attributes[1].name, "b");
+        assert_eq!(f.jsx[0].attributes[2].name, "c");
+
+        assert_eq!(f.jsx[0].attributes[0].value, AttrValue::StringFragment("x".to_string()));
+        assert_eq!(f.jsx[0].attributes[1].value, AttrValue::JsxExpression("y".to_string()));
+        assert_eq!(f.jsx[0].attributes[2].value, AttrValue::None);
     }
 }
