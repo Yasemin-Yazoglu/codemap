@@ -43,7 +43,7 @@ pub fn extract(path: &str, source: &str) -> Result<FileIndex> {
         }
     }
     ex.apply_pending();
-    ex.extract_jsx(root, None);
+    ex.extract_jsx(root, None, None);
 
     Ok(FileIndex {
         path: path.to_string(),
@@ -392,12 +392,18 @@ impl<'a> Extractor<'a> {
         attrs
     }
 
-    fn extract_jsx(&mut self, node: Node, parent: Option<usize>) {
+    fn extract_jsx(&mut self, node: Node, parent: Option<usize>, in_attribute: Option<String>) {
         let mut current = parent;
         let mut cursor = node.walk();
         
         for child in node.children(&mut cursor) {
             let mut parent_index = current;
+            let mut attribute = in_attribute.clone();
+            if child.kind() == "jsx_attribute" {
+                let Some(name_node) = child.named_child(0) else { continue };
+                let name = self.text(name_node).to_string();
+                attribute = Some(name);
+            }
             if matches!(child.kind(), "jsx_self_closing_element" | "jsx_opening_element" ) {
                 if let Some(name) = self.field_text(child, "name") {
                     let index = self.jsx.len();
@@ -406,7 +412,7 @@ impl<'a> Extractor<'a> {
                         line: child.start_position().row as u32 + 1,
                         attributes: self.jsx_attributes(child),
                         parent: current,
-                        in_attribute: None, // TODO
+                        in_attribute: attribute.clone(),
                     });
                     if child.kind() == "jsx_opening_element" {
                         current = Some(index);
@@ -415,7 +421,7 @@ impl<'a> Extractor<'a> {
                 }
             }
             // Recursive call
-            self.extract_jsx(child, parent_index);
+            self.extract_jsx(child, parent_index, attribute);
         }
     }
 }
@@ -601,6 +607,11 @@ mod tests {
         assert_eq!(f.jsx[0].parent, None);
         assert_eq!(f.jsx[1].parent, Some(0));
         assert_eq!(f.jsx[2].parent, Some(1));
+
+        // in_attribute
+        assert_eq!(f.jsx[0].in_attribute, None);
+        assert_eq!(f.jsx[1].in_attribute, None);
+        assert_eq!(f.jsx[2].in_attribute, Some("content".to_string()));
     }
 
     #[test]
