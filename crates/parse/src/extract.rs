@@ -694,4 +694,15 @@ mod tests {
         assert_eq!(f.jsx[1].parent, Some(0));
         assert_eq!(f.jsx[1].in_attribute, None);
     }
+
+    #[test]
+    fn broken_jsx_still_yields_later_elements() {
+        let f = extract(
+            "a.tsx",
+            "export function A() { return <Foo a=; }\nexport function B() { return <Bar />; }",
+        )
+        .unwrap();
+
+        assert!(f.jsx.iter().any(|e| e.name == "Bar"));
+    }
 }
