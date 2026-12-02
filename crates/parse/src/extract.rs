@@ -652,4 +652,46 @@ mod tests {
         assert_eq!(f.jsx[1].in_attribute, Some("content".to_string()));
         assert_eq!(f.jsx[2].in_attribute, None);
     }
+
+    #[test]
+    fn fragments_are_ignored() {
+        let f = extract(
+            "a.tsx",
+            "export function A() { return <><Foo /></>; }",
+        )
+        .unwrap();
+
+        assert_eq!(f.jsx.len(), 1);
+        assert_eq!(f.jsx[0].parent, None);
+        assert_eq!(f.jsx[0].name, "Foo");
+    }
+
+    #[test]
+    fn jsx_member_expressions_are_evaluated_as_one_string() {
+        let f = extract(
+            "a.tsx",
+            "export function A() { return <Foo.Bar content={DateEnum.YEAR} />; }",
+        )
+        .unwrap();
+
+        assert_eq!(f.jsx.len(), 1);
+        assert_eq!(f.jsx[0].parent, None);
+
+        assert_eq!(f.jsx[0].name, "Foo.Bar");
+        assert_eq!(f.jsx[0].attributes[0].value, AttrValue::JsxExpression("DateEnum.YEAR".to_string()));
+    }
+
+    #[test]
+    fn elements_in_expressions() {
+        let f = extract(
+            "a.tsx",
+            "export function A() { return <ul>{items.map(i => <Row key={i} />)}</ul>; }",
+        )
+        .unwrap();
+
+        assert_eq!(f.jsx.len(), 2);
+        assert_eq!(f.jsx[0].parent, None);
+        assert_eq!(f.jsx[1].parent, Some(0));
+        assert_eq!(f.jsx[1].in_attribute, None);
+    }
 }
