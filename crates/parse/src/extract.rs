@@ -394,11 +394,12 @@ impl<'a> Extractor<'a> {
 
     fn extract_jsx(&mut self, node: Node, parent: Option<usize>, in_attribute: Option<String>) {
         let mut current = parent;
+        let mut current_attribute = in_attribute;
         let mut cursor = node.walk();
         
         for child in node.children(&mut cursor) {
             let mut parent_index = current;
-            let mut attribute = in_attribute.clone();
+            let mut attribute = current_attribute.clone();
             if child.kind() == "jsx_attribute" {
                 let Some(name_node) = child.named_child(0) else { continue };
                 let name = self.text(name_node).to_string();
@@ -418,6 +419,7 @@ impl<'a> Extractor<'a> {
                         current = Some(index);
                     }
                     parent_index = Some(index);
+                    current_attribute = None;
                 }
             }
             // Recursive call
@@ -631,5 +633,23 @@ mod tests {
         assert_eq!(f.jsx[0].attributes[0].value, AttrValue::StringFragment("x".to_string()));
         assert_eq!(f.jsx[0].attributes[1].value, AttrValue::JsxExpression("y".to_string()));
         assert_eq!(f.jsx[0].attributes[2].value, AttrValue::None);
+    }
+
+    #[test]
+    fn element_with_children_in_attribute() {
+        let f = extract(
+            "a.tsx",
+            "export function A() { return <Tooltip content={<Wrapper><Inner /></Wrapper>} />; }",
+        )
+        .unwrap();
+
+        assert_eq!(f.jsx.len(), 3);
+        assert_eq!(f.jsx[0].parent, None);
+        assert_eq!(f.jsx[1].parent, Some(0));
+        assert_eq!(f.jsx[2].parent, Some(1));
+
+        assert_eq!(f.jsx[0].in_attribute, None);
+        assert_eq!(f.jsx[1].in_attribute, Some("content".to_string()));
+        assert_eq!(f.jsx[2].in_attribute, None);
     }
 }
