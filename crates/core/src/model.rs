@@ -148,24 +148,18 @@ mod tests {
                 name: "BarChart".to_string(),
                 line: 9,
                 props: vec![
-                    JsxProp::Attribute(
-                        JsxAttribute {
-                            name: "width".to_string(),
-                            value: AttrValue::JsxExpression(600.to_string()),
-                        }
-                    ),
-                    JsxProp::Attribute(
-                        JsxAttribute {
-                            name: "height".to_string(),
-                            value: AttrValue::JsxExpression(300.to_string()),
-                        }
-                    ),
-                    JsxProp::Attribute(
-                        JsxAttribute {
-                            name: "data".to_string(),
-                            value: AttrValue::JsxExpression("data".to_string()),
-                        }
-                    )
+                    JsxProp::Attribute(JsxAttribute {
+                        name: "width".to_string(),
+                        value: AttrValue::JsxExpression(600.to_string()),
+                    }),
+                    JsxProp::Attribute(JsxAttribute {
+                        name: "height".to_string(),
+                        value: AttrValue::JsxExpression(300.to_string()),
+                    }),
+                    JsxProp::Attribute(JsxAttribute {
+                        name: "data".to_string(),
+                        value: AttrValue::JsxExpression("data".to_string()),
+                    }),
                 ],
                 parent: None,
                 in_attribute: None,
@@ -173,14 +167,10 @@ mod tests {
             JsxElement {
                 name: "Tooltip".to_string(),
                 line: 12,
-                props: vec![
-                    JsxProp::Attribute(
-                        JsxAttribute {
-                            name: "content".to_string(),
-                            value: AttrValue::JsxExpression("<CustomTooltip />".to_string()),
-                        }
-                    )
-                ],
+                props: vec![JsxProp::Attribute(JsxAttribute {
+                    name: "content".to_string(),
+                    value: AttrValue::JsxExpression("<CustomTooltip />".to_string()),
+                })],
                 parent: Some(0),
                 in_attribute: None,
             },
