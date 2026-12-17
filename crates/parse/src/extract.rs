@@ -353,43 +353,49 @@ impl<'a> Extractor<'a> {
         }
     }
 
-    fn jsx_attributes(&self, element: Node) -> Vec<JsxAttribute> {
-        let mut attrs: Vec<JsxAttribute> = Vec::new();
+    fn jsx_props(&self, element: Node) -> Vec<JsxProp> {
+        let mut props: Vec<JsxProp> = Vec::new();
         let mut cursor = element.walk();
 
         for child in element.children(&mut cursor) {
-            if child.kind() != "jsx_attribute" {
-                continue;
-            }
+            if child.kind() == "jsx_attribute" {
+                let Some(name_node) = child.named_child(0) else { continue };
+                let name = self.text(name_node).to_string();
 
-            let Some(name_node) = child.named_child(0) else { continue };
-            let name = self.text(name_node).to_string();
-
-            let mut value = AttrValue::None;
+                let mut value = AttrValue::None;
 
 
-            if let Some(value_node) = child.named_child(1) {
-                match value_node.kind() {
-                    "jsx_expression" => { 
-                        let Some(first_named_child) = value_node.named_child(0) else { continue };
-                        value = AttrValue::JsxExpression(self
-                            .text(first_named_child)
-                            .to_string());
-                    },
-                    "string" => { 
-                        value = AttrValue::StringFragment(self
-                            .text(value_node)
-                            .trim_matches(|c| c == '"' || c == '\'')
-                            .to_string()) 
-                    },
-                    _ => {}
+                if let Some(value_node) = child.named_child(1) {
+                    match value_node.kind() {
+                        "jsx_expression" => { 
+                            let Some(first_named_child) = value_node.named_child(0) else { continue };
+                            value = AttrValue::JsxExpression(self
+                                .text(first_named_child)
+                                .to_string());
+                        },
+                        "string" => { 
+                            value = AttrValue::StringFragment(self
+                                .text(value_node)
+                                .trim_matches(|c| c == '"' || c == '\'')
+                                .to_string()) 
+                        },
+                        _ => {}
+                    }
                 }
-            }
 
-            attrs.push(JsxAttribute { name, value });
+                props.push(JsxProp::Attribute( JsxAttribute { name, value } ));
+            }
+            else if child.kind() == "jsx_expression" {
+                let Some(spread) = child.named_child(0) else { continue };
+                if spread.kind() != "spread_element" {
+                    continue;
+                }
+                let Some(expr) = spread.named_child(0) else { continue };
+                props.push(JsxProp::Spread(self.text(expr).to_string()));
+            }
         }
 
-        attrs
+        props
     }
 
     fn extract_jsx(&mut self, node: Node, parent: Option<usize>, in_attribute: Option<String>) {
@@ -411,7 +417,7 @@ impl<'a> Extractor<'a> {
                     self.jsx.push(JsxElement {
                         name,
                         line: child.start_position().row as u32 + 1,
-                        attributes: self.jsx_attributes(child),
+                        props: self.jsx_props(child),
                         parent: current,
                         in_attribute: attribute.clone(),
                     });
@@ -624,15 +630,22 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(f.jsx[0].attributes.len(), 3);
+        fn attr(el: &JsxElement, i: usize) -> &JsxAttribute {
+            match &el.props[i] {
+                JsxProp::Attribute(a) => a,
+                other => panic!("expected an attribute at {i}, got {other:?}"),
+            }
+        }
 
-        assert_eq!(f.jsx[0].attributes[0].name, "a");
-        assert_eq!(f.jsx[0].attributes[1].name, "b");
-        assert_eq!(f.jsx[0].attributes[2].name, "c");
+        assert_eq!(f.jsx[0].props.len(), 3);
 
-        assert_eq!(f.jsx[0].attributes[0].value, AttrValue::StringFragment("x".to_string()));
-        assert_eq!(f.jsx[0].attributes[1].value, AttrValue::JsxExpression("y".to_string()));
-        assert_eq!(f.jsx[0].attributes[2].value, AttrValue::None);
+        assert_eq!(attr(&f.jsx[0], 0).name, "a");
+        assert_eq!(attr(&f.jsx[0], 1).name, "b");
+        assert_eq!(attr(&f.jsx[0], 2).name, "c");
+
+        assert_eq!(attr(&f.jsx[0], 0).value, AttrValue::StringFragment("x".to_string()));
+        assert_eq!(attr(&f.jsx[0], 1).value, AttrValue::JsxExpression("y".to_string()));
+        assert_eq!(attr(&f.jsx[0], 2).value, AttrValue::None);
     }
 
     #[test]
@@ -674,11 +687,18 @@ mod tests {
         )
         .unwrap();
 
+        fn attr(el: &JsxElement, i: usize) -> &JsxAttribute {
+            match &el.props[i] {
+                JsxProp::Attribute(a) => a,
+                other => panic!("expected an attribute at {i}, got {other:?}"),
+            }
+        }
+
         assert_eq!(f.jsx.len(), 1);
         assert_eq!(f.jsx[0].parent, None);
 
         assert_eq!(f.jsx[0].name, "Foo.Bar");
-        assert_eq!(f.jsx[0].attributes[0].value, AttrValue::JsxExpression("DateEnum.YEAR".to_string()));
+        assert_eq!(attr(&f.jsx[0], 0).value, AttrValue::JsxExpression("DateEnum.YEAR".to_string()));
     }
 
     #[test]
@@ -704,5 +724,26 @@ mod tests {
         .unwrap();
 
         assert!(f.jsx.iter().any(|e| e.name == "Bar"));
+    }
+
+    #[test]
+    fn spread_attribute() {
+        let f = extract(
+            "a.tsx",
+            "export function A() { return <Foo a=\"x\" {...props} b=\"2\" />; }",
+        )
+        .unwrap();
+
+        fn attr(el: &JsxElement, i: usize) -> &JsxAttribute {
+            match &el.props[i] {
+                JsxProp::Attribute(a) => a,
+                other => panic!("expected an attribute at {i}, got {other:?}"),
+            }
+        }
+
+        assert_eq!(f.jsx.len(), 1);
+        assert_eq!(f.jsx[0].name, "Foo");
+        assert_eq!(f.jsx[0].props.len(), 3);
+        assert_eq!(f.jsx[0].props, vec![JsxProp::Attribute(JsxAttribute { name: "a".to_string(), value: AttrValue::StringFragment("x".to_string()) }), JsxProp::Spread("props".to_string()), JsxProp::Attribute(JsxAttribute { name: "b".to_string(), value: AttrValue::StringFragment("2".to_string()) })]);
     }
 }

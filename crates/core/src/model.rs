@@ -108,6 +108,12 @@ pub struct FileIndex {
     pub jsx: Vec<JsxElement>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum JsxProp {
+    Attribute(JsxAttribute),
+    Spread(String),
+}
+
 // Jsx attribute values
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AttrValue {
@@ -126,7 +132,7 @@ pub struct JsxAttribute {
 pub struct JsxElement {
     pub name: String,
     pub line: u32,
-    pub attributes: Vec<JsxAttribute>,
+    pub props: Vec<JsxProp>,
     pub parent: Option<usize>,
     pub in_attribute: Option<String>,
 }
@@ -141,19 +147,25 @@ mod tests {
             JsxElement {
                 name: "BarChart".to_string(),
                 line: 9,
-                attributes: vec![
-                    JsxAttribute {
-                        name: "width".to_string(),
-                        value: AttrValue::JsxExpression(600.to_string()),
-                    },
-                    JsxAttribute {
-                        name: "height".to_string(),
-                        value: AttrValue::JsxExpression(300.to_string()),
-                    },
-                    JsxAttribute {
-                        name: "data".to_string(),
-                        value: AttrValue::JsxExpression("data".to_string()),
-                    }
+                props: vec![
+                    JsxProp::Attribute(
+                        JsxAttribute {
+                            name: "width".to_string(),
+                            value: AttrValue::JsxExpression(600.to_string()),
+                        }
+                    ),
+                    JsxProp::Attribute(
+                        JsxAttribute {
+                            name: "height".to_string(),
+                            value: AttrValue::JsxExpression(300.to_string()),
+                        }
+                    ),
+                    JsxProp::Attribute(
+                        JsxAttribute {
+                            name: "data".to_string(),
+                            value: AttrValue::JsxExpression("data".to_string()),
+                        }
+                    )
                 ],
                 parent: None,
                 in_attribute: None,
@@ -161,11 +173,13 @@ mod tests {
             JsxElement {
                 name: "Tooltip".to_string(),
                 line: 12,
-                attributes: vec![
-                    JsxAttribute {
-                        name: "content".to_string(),
-                        value: AttrValue::JsxExpression("<CustomTooltip />".to_string()),
-                    }
+                props: vec![
+                    JsxProp::Attribute(
+                        JsxAttribute {
+                            name: "content".to_string(),
+                            value: AttrValue::JsxExpression("<CustomTooltip />".to_string()),
+                        }
+                    )
                 ],
                 parent: Some(0),
                 in_attribute: None,
@@ -173,7 +187,7 @@ mod tests {
             JsxElement {
                 name: "CustomTooltip".to_string(),
                 line: 12,
-                attributes: Vec::new(),
+                props: Vec::new(),
                 parent: Some(1),
                 in_attribute: Some("content".to_string()),
             },
