@@ -28,6 +28,16 @@ CREATE TABLE IF NOT EXISTS jsx_elements (
     owner INTEGER REFERENCES symbols(id) ON DELETE CASCADE,
     UNIQUE(file, idx)
 );
+CREATE TABLE IF NOT EXISTS jsx_props (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('attribute', 'spread')),
+    name TEXT,
+    value TEXT,
+    value_kind TEXT CHECK (value_kind IN ('none', 'string', 'expression') OR value_kind IS NULL),
+    jsx_id INTEGER NOT NULL REFERENCES jsx_elements(id) ON DELETE CASCADE,
+    idx INTEGER NOT NULL,
+    UNIQUE(jsx_id, idx)
+);
 CREATE TABLE IF NOT EXISTS imports (
     id INTEGER PRIMARY KEY,
     file TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
@@ -41,6 +51,7 @@ CREATE TABLE IF NOT EXISTS import_specifiers (
 const DROP_ALL: &str = "
 DROP TABLE IF EXISTS import_specifiers; 
 DROP TABLE IF EXISTS imports;
+DROP TABLE IF EXISTS jsx_props;
 DROP TABLE IF EXISTS jsx_elements;
 DROP TABLE IF EXISTS symbols; 
 DROP TABLE IF EXISTS files; 
