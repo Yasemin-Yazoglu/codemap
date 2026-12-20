@@ -135,6 +135,7 @@ pub struct JsxElement {
     pub props: Vec<JsxProp>,
     pub parent: Option<usize>,
     pub in_attribute: Option<String>,
+    pub owner: Option<usize>,
 }
 
 #[cfg(test)]
@@ -163,6 +164,7 @@ mod tests {
                 ],
                 parent: None,
                 in_attribute: None,
+                owner: None,
             },
             JsxElement {
                 name: "Tooltip".to_string(),
@@ -173,6 +175,7 @@ mod tests {
                 })],
                 parent: Some(0),
                 in_attribute: None,
+                owner: None,
             },
             JsxElement {
                 name: "CustomTooltip".to_string(),
@@ -180,6 +183,7 @@ mod tests {
                 props: Vec::new(),
                 parent: Some(1),
                 in_attribute: Some("content".to_string()),
+                owner: None,
             },
         ];
         assert_eq!(elements[2].in_attribute, Some("content".to_string()));

@@ -36,14 +36,16 @@ pub fn extract(path: &str, source: &str) -> Result<FileIndex> {
         let Some(node) = root.named_child(i) else {
             continue;
         };
+        let before = ex.symbols.len();
         match node.kind() {
             "import_statement" => ex.import(node),
             "export_statement" => ex.export(node),
             _ => ex.declaration(node, false, false),
         }
+        let owner = (ex.symbols.len() > before).then_some(before);
+        ex.extract_jsx(node, None, None, owner);
     }
     ex.apply_pending();
-    ex.extract_jsx(root, None, None);
 
     Ok(FileIndex {
         path: path.to_string(),
@@ -404,7 +406,8 @@ impl<'a> Extractor<'a> {
         props
     }
 
-    fn extract_jsx(&mut self, node: Node, parent: Option<usize>, in_attribute: Option<String>) {
+    // Ectracts all the jsx in a file and adds them to FileIndex
+    fn extract_jsx(&mut self, node: Node, parent: Option<usize>, in_attribute: Option<String>, owner: Option<usize>) {
         let mut current = parent;
         let mut current_attribute = in_attribute;
         let mut cursor = node.walk();
@@ -431,6 +434,7 @@ impl<'a> Extractor<'a> {
                         props: self.jsx_props(child),
                         parent: current,
                         in_attribute: attribute.clone(),
+                        owner,
                     });
                     if child.kind() == "jsx_opening_element" {
                         current = Some(index);
@@ -440,7 +444,7 @@ impl<'a> Extractor<'a> {
                 }
             }
             // Recursive call
-            self.extract_jsx(child, parent_index, attribute);
+            self.extract_jsx(child, parent_index, attribute, owner);
         }
     }
 }
@@ -767,5 +771,19 @@ mod tests {
                 })
             ]
         );
+    }
+
+    #[test]
+    fn jsx_owner() {
+        let f = extract(
+            "a.tsx",
+            "export function A() { return <Foo />; }\nexport function B() { return <Bar />; }"
+        )
+        .unwrap();
+
+        assert_eq!(f.jsx.len(), 2);
+        assert_eq!(f.symbols.len(), 2);
+        assert_eq!(f.jsx[0].owner, Some(0));
+        assert_eq!(f.jsx[1].owner, Some(1));
     }
 }
