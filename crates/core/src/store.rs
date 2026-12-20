@@ -3,7 +3,7 @@ use anyhow::{Context, Result};
 use rusqlite::{params, Connection};
 use std::path::Path;
 
-const SCHEMA_VERSION: &str = "1";
+const SCHEMA_VERSION: &str = "2";
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -17,6 +17,17 @@ CREATE TABLE IF NOT EXISTS symbols (
     start_line INTEGER NOT NULL, end_line INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_symbols_name ON symbols(name);
 CREATE INDEX IF NOT EXISTS idx_symbols_file ON symbols(file);
+CREATE TABLE IF NOT EXISTS jsx_elements (
+    id INTEGER PRIMARY KEY,
+    idx INTEGER NOT NULL,
+    file TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    line INTEGER NOT NULL,
+    parent INTEGER REFERENCES jsx_elements(id) ON DELETE CASCADE,
+    in_attribute TEXT,
+    owner INTEGER REFERENCES symbols(id) ON DELETE CASCADE,
+    UNIQUE(file, idx)
+);
 CREATE TABLE IF NOT EXISTS imports (
     id INTEGER PRIMARY KEY,
     file TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
@@ -28,8 +39,12 @@ CREATE TABLE IF NOT EXISTS import_specifiers (
 ";
 
 const DROP_ALL: &str = "
-DROP TABLE IF EXISTS import_specifiers; DROP TABLE IF EXISTS imports;
-DROP TABLE IF EXISTS symbols; DROP TABLE IF EXISTS files; DROP TABLE IF EXISTS meta;
+DROP TABLE IF EXISTS import_specifiers; 
+DROP TABLE IF EXISTS imports;
+DROP TABLE IF EXISTS jsx_elements;
+DROP TABLE IF EXISTS symbols; 
+DROP TABLE IF EXISTS files; 
+DROP TABLE IF EXISTS meta;
 ";
 
 /// A file that imports some other file, with the bindings it imports.
