@@ -155,7 +155,8 @@ impl Store {
             "INSERT INTO files(path, hash, directive) VALUES (?1, ?2, ?3)",
             params![f.path, f.hash, f.directive.as_str()],
         )?;
-        {
+        let mut symbol_ids: Vec<i64>  = Vec::with_capacity(f.symbols.len());
+        {   
             let mut stmt = tx.prepare(
                 "INSERT INTO symbols(file, name, kind, exported, is_default, start_line, end_line)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -170,6 +171,8 @@ impl Store {
                     s.start_line,
                     s.end_line
                 ])?;
+                let id = tx.last_insert_rowid();
+                symbol_ids.push(id);
             }
         }
         for imp in &f.imports {
@@ -182,6 +185,80 @@ impl Store {
                 tx.execute(
                     "INSERT INTO import_specifiers(import_id, imported, local) VALUES (?1, ?2, ?3)",
                     params![id, sp.imported, sp.local],
+                )?;
+            }
+        }
+        let mut jsx_ids: Vec<i64> = Vec::with_capacity(f.jsx.len());
+        for (idx, jsx) in f.jsx.iter().enumerate() {
+            let parent = jsx.parent.map(|p| jsx_ids[p]);
+            let owner = jsx.owner.map(|o| symbol_ids[o]);
+
+            tx.execute(
+                "INSERT INTO jsx_elements
+                    (idx, file, name, line, parent, in_attribute, owner) 
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    idx as i64, 
+                    f.path, 
+                    jsx.name, 
+                    jsx.line, 
+                    parent, 
+                    jsx.in_attribute, 
+                    owner,
+                ],
+            )?;
+
+            let jsx_id = tx.last_insert_rowid();
+            jsx_ids.push(jsx_id);
+
+            for (prop_idx, prop) in jsx.props.iter().enumerate() {
+                let (kind, name, value, value_kind): (
+                    &str,
+                    Option<&str>,
+                    Option<&str>,
+                    Option<&str>,
+                ) = match prop {
+                    JsxProp::Attribute(attr) => match &attr.value {
+                        AttrValue::None => (
+                            "attribute",
+                            Some(attr.name.as_str()),
+                            None,
+                            Some("none"),
+                        ),
+                        AttrValue::StringFragment(value) =>  (
+                            "attribute",
+                            Some(attr.name.as_str()),
+                            Some(value.as_str()),
+                            Some("string"),
+                        ),
+                        AttrValue::JsxExpression(value) =>  (
+                            "attribute",
+                            Some(attr.name.as_str()),
+                            Some(value.as_str()),
+                            Some("expression"),
+                        ),
+                    },
+
+                    JsxProp::Spread(expression) => (
+                        "spread",
+                        None,
+                        Some(expression.as_str()),
+                        None,
+                    ),
+                };
+
+                tx.execute(
+                    "INSERT INTO jsx_props
+                        (kind, name, value, value_kind, jsx_id, idx) 
+                    VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![
+                        kind,
+                        name,
+                        value,
+                        value_kind,
+                        jsx_id,
+                        prop_idx as i64,
+                    ],
                 )?;
             }
         }
