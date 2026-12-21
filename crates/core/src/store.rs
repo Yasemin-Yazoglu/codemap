@@ -36,7 +36,20 @@ CREATE TABLE IF NOT EXISTS jsx_props (
     value_kind TEXT CHECK (value_kind IN ('none', 'string', 'expression') OR value_kind IS NULL),
     jsx_id INTEGER NOT NULL REFERENCES jsx_elements(id) ON DELETE CASCADE,
     idx INTEGER NOT NULL,
-    UNIQUE(jsx_id, idx)
+    UNIQUE(jsx_id, idx),
+    CONSTRAINT valid_shape CHECK (
+        (kind = 'attribute' 
+            AND name IS NOT NULL 
+            AND value_kind IS NOT NULL
+            AND (
+                (value IS NULL AND value_kind = 'none') 
+                OR 
+                (value IS NOT NULL AND value_kind <> 'none')
+            )
+        )
+        OR
+        (kind = 'spread' AND name IS NULL AND value IS NOT NULL AND value_kind IS NULL)
+    )
 );
 CREATE TABLE IF NOT EXISTS imports (
     id INTEGER PRIMARY KEY,
