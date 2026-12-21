@@ -426,11 +426,12 @@ impl<'a> Extractor<'a> {
                 child.kind(),
                 "jsx_self_closing_element" | "jsx_opening_element"
             ) {
-                if let Some(name) = self.field_text(child, "name") {
+                if let Some(name_node) = child.child_by_field_name("name") {
+                    let name = self.text(name_node).to_string();
                     let index = self.jsx.len();
                     self.jsx.push(JsxElement {
                         name,
-                        line: child.start_position().row as u32 + 1,
+                        line: name_node.start_position().row as u32 + 1,
                         props: self.jsx_props(child),
                         parent: current,
                         in_attribute: attribute.clone(),
@@ -785,5 +786,18 @@ mod tests {
         assert_eq!(f.symbols.len(), 2);
         assert_eq!(f.jsx[0].owner, Some(0));
         assert_eq!(f.jsx[1].owner, Some(1));
+    }
+
+    #[test]
+    fn multiline_jsx_reports_correct_lines() {
+        let f = extract(
+            "a.tsx",
+            "export function A() {\n  return (\n    <Foo>\n      <Bar />\n    </Foo>\n  );\n}"
+        )
+        .unwrap();
+
+        assert_eq!(f.jsx.len(), 2);
+        assert_eq!(f.jsx[0].line, 3);
+        assert_eq!(f.jsx[1].line, 4);
     }
 }
