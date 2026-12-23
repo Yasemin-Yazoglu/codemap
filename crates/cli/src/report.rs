@@ -1,6 +1,7 @@
 //! Human-readable output for the CLI commands.
 use anyhow::Result;
 use codemap_core::model::{Directive, Symbol};
+use codemap_core::store::ImportTarget;
 use codemap_core::store::Store;
 use codemap_nextjs::{analyze, InterceptorKind, RouteFile, SourceFile};
 use std::fmt::Write;
@@ -204,11 +205,19 @@ pub fn tree(store: &Store, name: &str) -> Result<String> {
         // Parents come before their children, so one pass is enough to compute depths.
         let mut depth_of: HashMap<i64, usize> = HashMap::new();
         for row in &rows {
+            let import_target = store.import_target(&file, &row.name)?;
             let depth = row.parent.and_then(|p| depth_of.get(&p)).map_or(0, |d| d + 1);
             depth_of.insert(row.id, depth);
             write!(out, "{}{}  :{}", "  ".repeat(depth + 1), row.name, row.line)?;
             if let Some(attr) = &row.in_attribute {
                 write!(out, "  (in {attr})")?;
+            }
+            if let Some(import_target) = import_target {
+                match import_target {
+                    ImportTarget::Project(path) => write!(out, "  -> {path}")?,
+                    ImportTarget::Package(name) => write!(out, "  -> {name}")?,
+
+                }
             }
             writeln!(out)?;
         }
