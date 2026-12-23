@@ -370,7 +370,7 @@ impl Store {
     pub fn import_target(&self, file: &str, local: &str) -> Result<Option<ImportTarget>> {
         let mut stmt = self.conn.prepare(
             "SELECT i.resolved, i.source
-            FROM imports i JOIN import_sepcifiers s ON s.import_id = i.id
+            FROM imports i JOIN import_specifiers s ON s.import_id = i.id
             WHERE i.file = ?1 AND s.local = ?2
             LIMIT 1"
         )?;
