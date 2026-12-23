@@ -4,6 +4,7 @@ use codemap_core::model::{Directive, Symbol};
 use codemap_core::store::Store;
 use codemap_nextjs::{analyze, InterceptorKind, RouteFile, SourceFile};
 use std::fmt::Write;
+use std::collections::HashMap;
 
 fn tag(d: Directive) -> &'static str {
     match d {
@@ -179,4 +180,38 @@ fn write_symbol(out: &mut String, store: &Store, file: &str, sym: &Symbol) -> Re
         writeln!(out)?;
     }
     Ok(())
+}
+
+pub fn tree(store: &Store, name: &str) -> Result<String> {
+    let symbols = store.find_symbols(name, false)?;
+    let mut out = String::new();
+    if symbols.is_empty() {
+        writeln!(out, "No symbol `{name}`. Run `codemap index` if the project changed.")?;
+        return Ok(out);
+    }
+    for (i, (file, sym)) in symbols.iter().enumerate() {
+        if i > 0 {
+            writeln!(out)?;
+        }
+        let dir = store.directive_of(file)?;
+        writeln!(out, "{}  {file}:{}-{}{}", sym.name, sym.start_line, sym.end_line, tag(dir))?;
+
+        let rows = store.jsx_of_symbol(file, &sym.name, sym.start_line)?;
+        if rows.is_empty() {
+            writeln!(out, "  (renders no JSX)")?;
+            continue;
+        }
+        // Parents come before their children, so one pass is enough to compute depths.
+        let mut depth_of: HashMap<i64, usize> = HashMap::new();
+        for row in &rows {
+            let depth = row.parent.and_then(|p| depth_of.get(&p)).map_or(0, |d| d + 1);
+            depth_of.insert(row.id, depth);
+            write!(out, "{}{}  :{}", "  ".repeat(depth + 1), row.name, row.line)?;
+            if let Some(attr) = &row.in_attribute {
+                write!(out, "  (in {attr})")?;
+            }
+            writeln!(out)?;
+        }
+    }
+    Ok(out)
 }

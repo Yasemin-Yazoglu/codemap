@@ -22,6 +22,8 @@ enum Command {
     Routes,
     /// Show where a function, component or variable is defined and who imports it.
     Show { name: String },
+    /// Show the JSX render structure of a component.
+    Tree { name: String },
 }
 
 fn open_store(root: &std::path::Path) -> Result<Store> {
@@ -61,6 +63,7 @@ fn main() -> Result<()> {
         }
         Command::Routes => print!("{}", report::routes(&store)?),
         Command::Show { name } => print!("{}", report::show(&store, &name)?),
+        Command::Tree { name } => print!("{}", report::tree(&store, &name)?),
     }
     Ok(())
 }

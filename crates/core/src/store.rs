@@ -2,6 +2,7 @@ use crate::model::*;
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection};
 use std::path::Path;
+use rusqlite::OptionalExtension;
 
 const SCHEMA_VERSION: &str = "2";
 
@@ -86,8 +87,23 @@ pub struct FileSummary {
     pub exports: Vec<String>,
 }
 
+/// One JSX element as stored in the database (ids are row ids, not list positions).
+#[derive(Debug, Clone)]
+pub struct JsxRow {
+    pub id: i64,
+    pub parent: Option<i64>,
+    pub name: String,
+    pub line: u32,
+    pub in_attribute: Option<String>,
+}
+
 pub struct Store {
     conn: Connection,
+}
+
+pub enum ImportTarget {
+    Project(String),
+    Package(String),
 }
 
 impl Store {
@@ -329,6 +345,49 @@ impl Store {
             });
         }
         Ok(out)
+    }
+
+    /// JSX elements owned by one symbol, in document order (parents before children).
+    pub fn jsx_of_symbol(&self, file: &str, name: &str, start_line: u32) -> Result<Vec<JsxRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT e.id, e.parent, e.name, e.line, e.in_attribute
+            FROM jsx_elements e JOIN symbols s ON e.owner = s.id
+            WHERE s.file = ?1 AND s.name = ?2 AND s.start_line = ?3
+            ORDER BY e.idx",
+        )?;
+        let rows = stmt.query_map(params![file, name, start_line], |r| {
+            Ok(JsxRow {
+                id: r.get(0)?,
+                parent: r.get(1)?,
+                name: r.get(2)?,
+                line: r.get(3)?,
+                in_attribute: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn import_target(&self, file: &str, local: &str) -> Result<Option<ImportTarget>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT i.resolved, i.source
+            FROM imports i JOIN import_sepcifiers s ON s.import_id = i.id
+            WHERE i.file = ?1 AND s.local = ?2
+            LIMIT 1"
+        )?;
+        let row = stmt
+            .query_row(params![file, local], 
+                |r| Ok((
+                    r.get::<_, Option<String>>(0)?, 
+                    r.get::<_, String>(1)?
+                )))
+            .optional()?;
+
+        Ok(row.map(|(resolved, source)| {
+            match resolved {
+                Some(path) => ImportTarget::Project(path),
+                None => ImportTarget::Package(source),
+            }
+        }))
     }
 
     /// Every file with its directive and the names it exports (`default` included).

@@ -95,3 +95,32 @@ fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
         }
     }
 }
+
+#[test]
+fn tree_shows_render_structure_of_a_component() {
+    let out = report::tree(&indexed(), "AnalysisChart").unwrap();
+    println!("{out}");
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        lines,
+        vec![
+            "AnalysisChart  components/AnalysisChart.tsx:7-16 [client]",
+            "  BarChart  :9  -> recharts",
+            "    XAxis  :10  -> recharts",
+            "    YAxis  :11  -> recharts",
+            "    Tooltip  :12  -> recharts",
+            "      CustomTooltip  :12  (in content)  -> components/CustomTooltip.tsx",
+            "    Bar  :13  -> recharts",
+        ]
+    );
+}
+
+#[test]
+fn tree_only_contains_elements_owned_by_the_component() {
+    let out = report::tree(&indexed(), "CustomTooltip").unwrap();
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        lines,
+        vec!["CustomTooltip  components/CustomTooltip.tsx:1-4", "  div  :3"]
+    );
+}
