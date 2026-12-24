@@ -216,7 +216,7 @@ pub fn tree(store: &Store, name: &str) -> Result<String> {
         // Parents come before their children, so one pass is enough to compute depths.
         let mut depth_of: HashMap<i64, usize> = HashMap::new();
         for row in &rows {
-            let import_target = store.import_target(&file, &row.name)?;
+            let import_target = store.import_target(file, &row.name)?;
             let depth = row
                 .parent
                 .and_then(|p| depth_of.get(&p))
