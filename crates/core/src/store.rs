@@ -103,6 +103,7 @@ pub struct JsxUsage {
     pub file: String,
     pub owner: String,
     pub owner_start_line: u32,
+    pub element_id: i64,
     pub line: u32,
     pub in_attribute: Option<String>,
     pub parent_name: Option<String>,
@@ -368,7 +369,7 @@ impl Store {
     //
     pub fn jsx_usages(&self, file: &str, name: &str, is_default: bool) -> Result<Vec<JsxUsage>> {
         let mut stmt = self.conn.prepare(
-            "SELECT s.file, s.name, s.start_line, e.line, e.in_attribute, p.name
+            "SELECT s.file, s.name, s.start_line, e.id, e.line, e.in_attribute, p.name
              FROM jsx_elements e
              JOIN symbols s ON s.id = e.owner
              LEFT JOIN jsx_elements p ON p.id = e.parent
@@ -386,9 +387,10 @@ impl Store {
                 file: r.get(0)?,
                 owner: r.get(1)?,
                 owner_start_line: r.get(2)?,
-                line: r.get(3)?,
-                in_attribute: r.get(4)?,
-                parent_name: r.get(5)?,
+                element_id: r.get(3)?,
+                line: r.get(4)?,
+                in_attribute: r.get(5)?,
+                parent_name: r.get(6)?,
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -453,5 +455,29 @@ impl Store {
                 .query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get(0))?)
         };
         Ok((q("files")?, q("symbols")?, q("imports")?))
+    }
+
+    pub fn jsx_props(&self, jsx_id: i64) -> Result<Vec<JsxProp>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT kind, name, value, value_kind
+            FROM jsx_props
+            WHERE jsx_id = ?1
+            ORDER BY idx",
+        )?;
+        let rows = stmt.query_map(params![jsx_id], |r| {
+            let kind: String = r.get(0)?;
+            if kind == "spread" {
+                return Ok(JsxProp::Spread(r.get(2)?));
+            }
+            let value_kind: String = r.get(3)?;
+            let value = match value_kind.as_str() {
+                "string" => AttrValue::StringFragment(r.get(2)?),
+                "expression" => AttrValue::JsxExpression(r.get(2)?),
+                _ => AttrValue::None,
+            };
+            Ok(JsxProp::Attribute(JsxAttribute { name: r.get(1)?, value }))
+        })?;
+
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 }

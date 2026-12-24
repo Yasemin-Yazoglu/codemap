@@ -32,6 +32,11 @@ enum Command {
     Usages {
         name: String,
     },
+
+    /// Show which props a component receives and where the values come from.
+    Props {
+        name: String,
+    },
 }
 
 fn open_store(root: &std::path::Path) -> Result<Store> {
@@ -73,6 +78,7 @@ fn main() -> Result<()> {
         Command::Show { name } => print!("{}", report::show(&store, &name)?),
         Command::Tree { name } => print!("{}", report::tree(&store, &name)?),
         Command::Usages { name } => print!("{}", report::usages(&store, &name)?),
+        Command::Props { name } => print!("{}", report::props(&store, &name)?),
     }
     Ok(())
 }

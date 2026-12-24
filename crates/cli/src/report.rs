@@ -1,6 +1,6 @@
 //! Human-readable output for the CLI commands.
 use anyhow::Result;
-use codemap_core::model::{Directive, Symbol};
+use codemap_core::model::{Directive, Symbol, AttrValue, JsxProp};
 use codemap_core::store::ImportTarget;
 use codemap_core::store::Store;
 use codemap_nextjs::{analyze, InterceptorKind, RouteFile, SourceFile};
@@ -329,6 +329,46 @@ fn write_usages(
 
 pub fn props(store: &Store, name: &str) -> Result<String> {
     let mut out = String::new();
+    for (file, sym) in &store.find_symbols(name, false)? {
+        writeln!(
+            out,
+            "{}  {file}:{}-{}",
+            sym.name, sym.start_line, sym.end_line
+        )?;
+        for u in store.jsx_usages(file, &sym.name, sym.is_default)? {
+            writeln!(out, "  {}  {}:{}", u.owner, u.file, u.line)?;
+            for prop in store.jsx_props(u.element_id)? {
+                let expr = match &prop {
+                    JsxProp::Attribute(a) => match &a.value {
+                        AttrValue::StringFragment(v) => {
+                            writeln!(out, "    {}=\"{v}\"", a.name)?;
+                            None
+                        }
+                        AttrValue::JsxExpression(v) => {
+                            writeln!(out, "    {}={{{v}}}", a.name)?;
+                            Some(v)
+                        }
+                        AttrValue::None => {
+                            writeln!(out, "    {}", a.name)?;
+                            None
+                        }
+                    }
+                    JsxProp::Spread(v) => {
+                        writeln!(out, "    {{...{v}}}")?;
+                        Some(v)
+                    }
+                };
+                let Some(expr) = expr else { continue };
+                for ident in expr.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$')) {
+                    match store.import_target(&u.file, ident)? {
+                        Some(ImportTarget::Project(path)) => writeln!(out, "      {ident}  -> {path}")?,
+                        Some(ImportTarget::Package(pkg)) => writeln!(out, "      {ident}  -> {pkg}")?,
+                        None => {}
+                    }            
+                }
+            }
+        }
+    }
 
     Ok(out)
 }
