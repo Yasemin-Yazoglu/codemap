@@ -97,6 +97,17 @@ pub struct JsxRow {
     pub in_attribute: Option<String>,
 }
 
+/// Eine Stelle, an der eine Komonente gerendert wird
+#[derive(Debug, Clone)]
+pub struct JsxUsage {
+    pub file: String,
+    pub owner: String,
+    pub owner_start_line: u32,
+    pub line: u32,
+    pub in_attribute: Option<String>,
+    pub parent_name: Option<String>,
+}
+
 pub struct Store {
     conn: Connection,
 }
@@ -362,6 +373,35 @@ impl Store {
                 name: r.get(2)?,
                 line: r.get(3)?,
                 in_attribute: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    // 
+    pub fn jsx_usages(&self, file: &str, name: &str, is_default: bool) -> Result<Vec<JsxUsage>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT s.file, s.name, s.start_line, e.line, e.in_attribute, p.name
+             FROM jsx_elements e
+             JOIN symbols s ON s.id = e.owner
+             LEFT JOIN jsx_elements p ON p.id = e.parent
+             WHERE (e.file = ?1 AND e.name = ?2)
+                OR EXISTS (
+                    SELECT 1 FROM imports i
+                    JOIN import_specifiers sp ON sp.import_id = i.id
+                    WHERE i.file = e.file AND sp.local = e.name AND i.resolved = ?1
+                      AND (sp.imported = ?2 OR (?3 AND sp.imported = 'default'))
+                )
+             ORDER BY s.file, e.idx",
+        )?;
+        let rows = stmt.query_map(params![file, name, is_default], |r| {
+            Ok(JsxUsage {
+                file: r.get(0)?,
+                owner: r.get(1)?,
+                owner_start_line: r.get(2)?,
+                line: r.get(3)?,
+                in_attribute: r.get(4)?,
+                parent_name: r.get(5)?,
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)

@@ -6,6 +6,7 @@ use codemap_core::store::Store;
 use codemap_nextjs::{analyze, InterceptorKind, RouteFile, SourceFile};
 use std::fmt::Write;
 use std::collections::HashMap;
+use std::collections::HashSet;
 
 fn tag(d: Directive) -> &'static str {
     match d {
@@ -223,4 +224,78 @@ pub fn tree(store: &Store, name: &str) -> Result<String> {
         }
     }
     Ok(out)
+}
+
+pub fn usages(store: &Store, name: &str) -> Result<String> {
+    let symbols = store.find_symbols(name, false)?;
+    let mut out = String::new();
+    if symbols.is_empty() {
+        writeln!(out, "No symbol `{name}`. Run `codemap index` if the project changed.")?;
+        return Ok(out);
+    }
+
+    let files: Vec<SourceFile> = store
+        .file_summaries()?
+        .into_iter()
+        .map(|s| SourceFile {
+            path: s.path,
+            directive: s.directive,
+            exports: s.exports,
+        })
+        .collect();
+
+    let routes: HashMap<String, String> = analyze(&files)
+        .routes
+        .iter()
+        .map(|r| (r.entry.path.clone(), r.url.clone()))
+        .collect();
+    
+    for (file, sym) in &symbols {
+        writeln!(out, "{}  {file}:{}-{}", sym.name, sym.start_line, sym.end_line)?;
+        let mut visited = HashSet::new();
+        visited.insert((file.clone(), sym.start_line));
+        write_usages(&mut out, store, &routes, file, sym, 1, &mut visited)?;
+    }
+
+    Ok(out)
+}
+
+fn write_usages(
+    out: &mut String,
+    store: &Store,
+    routes: &HashMap<String, String>,
+    file: &str,
+    sym: &Symbol,
+    depth: usize,
+    visited: &mut HashSet<(String, u32)>,
+) -> Result<()> {
+    let indent = "  ".repeat(depth);
+
+    if sym.is_default {
+        if let Some(url) = routes.get(file) {
+            writeln!(out, "{indent}Route {url}")?;
+        }
+    }
+
+    for u in store.jsx_usages(file, &sym.name, sym.is_default)? {
+        write!(out, "{indent}{}  {}:{}", u.owner, u.file, u.line)?;
+        if let (Some(parent), Some(attr)) = (&u.parent_name, &u.in_attribute) {
+            write!(out, "  (als {parent} {attr})")?;
+        }
+        writeln!(out)?;
+
+        let key = (u.file.clone(), u.owner_start_line);
+        if !visited.insert(key.clone()) {
+            continue; // Zyklus
+        }
+        let owner = store
+            .find_symbols(&u.owner, false)?
+            .into_iter()
+            .find(|(f, s)| *f == u.file && s.start_line == u.owner_start_line);
+        if let Some((owner_file, owner_sym)) = owner {
+            write_usages(out, store, routes, &owner_file, &owner_sym, depth + 1, visited)?;
+        }
+        visited.remove(&key);
+    }
+    Ok(())
 }

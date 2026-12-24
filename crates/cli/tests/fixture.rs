@@ -124,3 +124,19 @@ fn tree_only_contains_elements_owned_by_the_component() {
         vec!["CustomTooltip  components/CustomTooltip.tsx:1-4", "  div  :3"]
     );
 }
+
+#[test]
+fn usages_shows_where_components_are_used() {
+    let out = report::usages(&indexed(), "CustomTooltip").unwrap();
+    println!("{out}");
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        lines,
+        vec![
+            "CustomTooltip  components/CustomTooltip.tsx:1-4",
+            "  AnalysisChart  components/AnalysisChart.tsx:12  (als Tooltip content)",
+            "    AnalysisPage  app/analysis/page.tsx:7",
+            "      Route /analysis"
+        ]
+    );
+}
