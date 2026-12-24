@@ -407,7 +407,13 @@ impl<'a> Extractor<'a> {
     }
 
     // Ectracts all the jsx in a file and adds them to FileIndex
-    fn extract_jsx(&mut self, node: Node, parent: Option<usize>, in_attribute: Option<String>, owner: Option<usize>) {
+    fn extract_jsx(
+        &mut self,
+        node: Node,
+        parent: Option<usize>,
+        in_attribute: Option<String>,
+        owner: Option<usize>,
+    ) {
         let mut current = parent;
         let mut current_attribute = in_attribute;
         let mut cursor = node.walk();
@@ -778,7 +784,7 @@ mod tests {
     fn jsx_owner() {
         let f = extract(
             "a.tsx",
-            "export function A() { return <Foo />; }\nexport function B() { return <Bar />; }"
+            "export function A() { return <Foo />; }\nexport function B() { return <Bar />; }",
         )
         .unwrap();
 
@@ -792,7 +798,7 @@ mod tests {
     fn multiline_jsx_reports_correct_lines() {
         let f = extract(
             "a.tsx",
-            "export function A() {\n  return (\n    <Foo>\n      <Bar />\n    </Foo>\n  );\n}"
+            "export function A() {\n  return (\n    <Foo>\n      <Bar />\n    </Foo>\n  );\n}",
         )
         .unwrap();
 

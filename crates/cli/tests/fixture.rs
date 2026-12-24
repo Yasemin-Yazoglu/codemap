@@ -121,7 +121,10 @@ fn tree_only_contains_elements_owned_by_the_component() {
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(
         lines,
-        vec!["CustomTooltip  components/CustomTooltip.tsx:1-4", "  div  :3"]
+        vec![
+            "CustomTooltip  components/CustomTooltip.tsx:1-4",
+            "  div  :3"
+        ]
     );
 }
 

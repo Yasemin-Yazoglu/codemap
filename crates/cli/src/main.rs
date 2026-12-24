@@ -21,11 +21,17 @@ enum Command {
     /// List App Router routes with their layouts and route-handler methods.
     Routes,
     /// Show where a function, component or variable is defined and who imports it.
-    Show { name: String },
+    Show {
+        name: String,
+    },
     /// Show the JSX render structure of a component.
-    Tree { name: String },
+    Tree {
+        name: String,
+    },
 
-    Usages { name: String },
+    Usages {
+        name: String,
+    },
 }
 
 fn open_store(root: &std::path::Path) -> Result<Store> {

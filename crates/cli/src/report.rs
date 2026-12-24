@@ -4,9 +4,9 @@ use codemap_core::model::{Directive, Symbol};
 use codemap_core::store::ImportTarget;
 use codemap_core::store::Store;
 use codemap_nextjs::{analyze, InterceptorKind, RouteFile, SourceFile};
-use std::fmt::Write;
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::fmt::Write;
 
 fn tag(d: Directive) -> &'static str {
     match d {
@@ -188,7 +188,10 @@ pub fn tree(store: &Store, name: &str) -> Result<String> {
     let symbols = store.find_symbols(name, false)?;
     let mut out = String::new();
     if symbols.is_empty() {
-        writeln!(out, "No symbol `{name}`. Run `codemap index` if the project changed.")?;
+        writeln!(
+            out,
+            "No symbol `{name}`. Run `codemap index` if the project changed."
+        )?;
         return Ok(out);
     }
     for (i, (file, sym)) in symbols.iter().enumerate() {
@@ -196,7 +199,14 @@ pub fn tree(store: &Store, name: &str) -> Result<String> {
             writeln!(out)?;
         }
         let dir = store.directive_of(file)?;
-        writeln!(out, "{}  {file}:{}-{}{}", sym.name, sym.start_line, sym.end_line, tag(dir))?;
+        writeln!(
+            out,
+            "{}  {file}:{}-{}{}",
+            sym.name,
+            sym.start_line,
+            sym.end_line,
+            tag(dir)
+        )?;
 
         let rows = store.jsx_of_symbol(file, &sym.name, sym.start_line)?;
         if rows.is_empty() {
@@ -207,7 +217,10 @@ pub fn tree(store: &Store, name: &str) -> Result<String> {
         let mut depth_of: HashMap<i64, usize> = HashMap::new();
         for row in &rows {
             let import_target = store.import_target(&file, &row.name)?;
-            let depth = row.parent.and_then(|p| depth_of.get(&p)).map_or(0, |d| d + 1);
+            let depth = row
+                .parent
+                .and_then(|p| depth_of.get(&p))
+                .map_or(0, |d| d + 1);
             depth_of.insert(row.id, depth);
             write!(out, "{}{}  :{}", "  ".repeat(depth + 1), row.name, row.line)?;
             if let Some(attr) = &row.in_attribute {
@@ -217,7 +230,6 @@ pub fn tree(store: &Store, name: &str) -> Result<String> {
                 match import_target {
                     ImportTarget::Project(path) => write!(out, "  -> {path}")?,
                     ImportTarget::Package(name) => write!(out, "  -> {name}")?,
-
                 }
             }
             writeln!(out)?;
@@ -230,7 +242,10 @@ pub fn usages(store: &Store, name: &str) -> Result<String> {
     let symbols = store.find_symbols(name, false)?;
     let mut out = String::new();
     if symbols.is_empty() {
-        writeln!(out, "No symbol `{name}`. Run `codemap index` if the project changed.")?;
+        writeln!(
+            out,
+            "No symbol `{name}`. Run `codemap index` if the project changed."
+        )?;
         return Ok(out);
     }
 
@@ -249,9 +264,13 @@ pub fn usages(store: &Store, name: &str) -> Result<String> {
         .iter()
         .map(|r| (r.entry.path.clone(), r.url.clone()))
         .collect();
-    
+
     for (file, sym) in &symbols {
-        writeln!(out, "{}  {file}:{}-{}", sym.name, sym.start_line, sym.end_line)?;
+        writeln!(
+            out,
+            "{}  {file}:{}-{}",
+            sym.name, sym.start_line, sym.end_line
+        )?;
         let mut visited = HashSet::new();
         visited.insert((file.clone(), sym.start_line));
         write_usages(&mut out, store, &routes, file, sym, 1, &mut visited)?;
@@ -293,7 +312,15 @@ fn write_usages(
             .into_iter()
             .find(|(f, s)| *f == u.file && s.start_line == u.owner_start_line);
         if let Some((owner_file, owner_sym)) = owner {
-            write_usages(out, store, routes, &owner_file, &owner_sym, depth + 1, visited)?;
+            write_usages(
+                out,
+                store,
+                routes,
+                &owner_file,
+                &owner_sym,
+                depth + 1,
+                visited,
+            )?;
         }
         visited.remove(&key);
     }

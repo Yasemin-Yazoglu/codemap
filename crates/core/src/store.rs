@@ -1,8 +1,8 @@
 use crate::model::*;
 use anyhow::{Context, Result};
+use rusqlite::OptionalExtension;
 use rusqlite::{params, Connection};
 use std::path::Path;
-use rusqlite::OptionalExtension;
 
 const SCHEMA_VERSION: &str = "2";
 
@@ -182,8 +182,8 @@ impl Store {
             "INSERT INTO files(path, hash, directive) VALUES (?1, ?2, ?3)",
             params![f.path, f.hash, f.directive.as_str()],
         )?;
-        let mut symbol_ids: Vec<i64>  = Vec::with_capacity(f.symbols.len());
-        {   
+        let mut symbol_ids: Vec<i64> = Vec::with_capacity(f.symbols.len());
+        {
             let mut stmt = tx.prepare(
                 "INSERT INTO symbols(file, name, kind, exported, is_default, start_line, end_line)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -225,12 +225,12 @@ impl Store {
                     (idx, file, name, line, parent, in_attribute, owner) 
                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![
-                    idx as i64, 
-                    f.path, 
-                    jsx.name, 
-                    jsx.line, 
-                    parent, 
-                    jsx.in_attribute, 
+                    idx as i64,
+                    f.path,
+                    jsx.name,
+                    jsx.line,
+                    parent,
+                    jsx.in_attribute,
                     owner,
                 ],
             )?;
@@ -246,19 +246,16 @@ impl Store {
                     Option<&str>,
                 ) = match prop {
                     JsxProp::Attribute(attr) => match &attr.value {
-                        AttrValue::None => (
-                            "attribute",
-                            Some(attr.name.as_str()),
-                            None,
-                            Some("none"),
-                        ),
-                        AttrValue::StringFragment(value) =>  (
+                        AttrValue::None => {
+                            ("attribute", Some(attr.name.as_str()), None, Some("none"))
+                        }
+                        AttrValue::StringFragment(value) => (
                             "attribute",
                             Some(attr.name.as_str()),
                             Some(value.as_str()),
                             Some("string"),
                         ),
-                        AttrValue::JsxExpression(value) =>  (
+                        AttrValue::JsxExpression(value) => (
                             "attribute",
                             Some(attr.name.as_str()),
                             Some(value.as_str()),
@@ -266,26 +263,16 @@ impl Store {
                         ),
                     },
 
-                    JsxProp::Spread(expression) => (
-                        "spread",
-                        None,
-                        Some(expression.as_str()),
-                        None,
-                    ),
+                    JsxProp::Spread(expression) => {
+                        ("spread", None, Some(expression.as_str()), None)
+                    }
                 };
 
                 tx.execute(
                     "INSERT INTO jsx_props
                         (kind, name, value, value_kind, jsx_id, idx) 
                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                    params![
-                        kind,
-                        name,
-                        value,
-                        value_kind,
-                        jsx_id,
-                        prop_idx as i64,
-                    ],
+                    params![kind, name, value, value_kind, jsx_id, prop_idx as i64,],
                 )?;
             }
         }
@@ -378,7 +365,7 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    // 
+    //
     pub fn jsx_usages(&self, file: &str, name: &str, is_default: bool) -> Result<Vec<JsxUsage>> {
         let mut stmt = self.conn.prepare(
             "SELECT s.file, s.name, s.start_line, e.line, e.in_attribute, p.name
@@ -412,21 +399,17 @@ impl Store {
             "SELECT i.resolved, i.source
             FROM imports i JOIN import_specifiers s ON s.import_id = i.id
             WHERE i.file = ?1 AND s.local = ?2
-            LIMIT 1"
+            LIMIT 1",
         )?;
         let row = stmt
-            .query_row(params![file, local], 
-                |r| Ok((
-                    r.get::<_, Option<String>>(0)?, 
-                    r.get::<_, String>(1)?
-                )))
+            .query_row(params![file, local], |r| {
+                Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?))
+            })
             .optional()?;
 
-        Ok(row.map(|(resolved, source)| {
-            match resolved {
-                Some(path) => ImportTarget::Project(path),
-                None => ImportTarget::Package(source),
-            }
+        Ok(row.map(|(resolved, source)| match resolved {
+            Some(path) => ImportTarget::Project(path),
+            None => ImportTarget::Package(source),
         }))
     }
 
