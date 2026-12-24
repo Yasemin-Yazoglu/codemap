@@ -24,6 +24,8 @@ enum Command {
     Show { name: String },
     /// Show the JSX render structure of a component.
     Tree { name: String },
+
+    Usages { name: String },
 }
 
 fn open_store(root: &std::path::Path) -> Result<Store> {
@@ -64,6 +66,7 @@ fn main() -> Result<()> {
         Command::Routes => print!("{}", report::routes(&store)?),
         Command::Show { name } => print!("{}", report::show(&store, &name)?),
         Command::Tree { name } => print!("{}", report::tree(&store, &name)?),
+        Command::Usages { name } => print!("{}", report::usages(&store, &name)?),
     }
     Ok(())
 }
