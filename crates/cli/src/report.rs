@@ -326,3 +326,9 @@ fn write_usages(
     }
     Ok(())
 }
+
+pub fn props(store: &Store, name: &str) -> Result<String> {
+    let mut out = String::new();
+
+    Ok(out)
+}

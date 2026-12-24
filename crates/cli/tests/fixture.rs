@@ -143,3 +143,19 @@ fn usages_shows_where_components_are_used() {
         ]
     );
 }
+
+#[test]
+fn props_shows_where_the_data_comes_from() {
+    let out = report::props(&indexed(), "AnalysisChart").unwrap();
+    println!("{out}");
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        lines,
+        vec![
+            "AnalysisChart  components/AnalysisChart.tsx:7-16",
+            "  AnalysisPage  app/analysis/page.tsx:7",
+            "    data={buildMonthlyData(receipts)}",
+            "      buildMonthlyData  -> lib/analysis.ts",
+        ]
+    );
+}
