@@ -3,6 +3,7 @@ use anyhow::{Context, Result};
 use rusqlite::OptionalExtension;
 use rusqlite::{params, Connection};
 use std::path::Path;
+use std::collections::HashSet;
 
 const SCHEMA_VERSION: &str = "2";
 
@@ -366,53 +367,126 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    //
-    pub fn jsx_usages(&self, file: &str, name: &str, is_default: bool) -> Result<Vec<JsxUsage>> {
+    /// Findet die Definition eines Exports, auch über Re-Exports hinweg.
+    fn find_export(
+        &self,
+        file: &str,
+        name: &str,
+        seen: &mut HashSet<(String, String)>,
+    ) -> Result<Option<(String, Symbol)>> {
+        if !seen.insert((file.to_string(), name.to_string())) {
+            return Ok(None);
+        }
+        let own = self.symbols_of_file(file)?.into_iter().find(|s| {
+            s.exported && if name == "default" { s.is_default } else { s.name == name }
+        });
+        if let Some(s) = own {
+            return Ok(Some((file.to_string(), s)));
+        }
+        // `export { x } from`, `import x` + `export { x }`, `export * from`
         let mut stmt = self.conn.prepare(
-            "SELECT s.file, s.name, s.start_line, e.id, e.line, e.in_attribute, p.name
-             FROM jsx_elements e
-             JOIN symbols s ON s.id = e.owner
-             LEFT JOIN jsx_elements p ON p.id = e.parent
-             WHERE (e.file = ?1 AND e.name = ?2)
-                OR EXISTS (
-                    SELECT 1 FROM imports i
-                    JOIN import_specifiers sp ON sp.import_id = i.id
-                    WHERE i.file = e.file AND sp.local = e.name AND i.resolved = ?1
-                      AND (sp.imported = ?2 OR (?3 AND sp.imported = 'default'))
-                )
-             ORDER BY s.file, e.idx",
+            "SELECT i.resolved, s.imported
+            FROM imports i JOIN import_specifiers s ON s.import_id = i.id
+            WHERE i.file = ?1 AND i.resolved IS NOT NULL
+            AND (s.local = ?2 OR (s.local = '*' AND ?2 <> 'default'))",
         )?;
-        let rows = stmt.query_map(params![file, name, is_default], |r| {
-            Ok(JsxUsage {
-                file: r.get(0)?,
-                owner: r.get(1)?,
-                owner_start_line: r.get(2)?,
-                element_id: r.get(3)?,
-                line: r.get(4)?,
-                in_attribute: r.get(5)?,
-                parent_name: r.get(6)?,
-            })
-        })?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        let hops = stmt
+            .query_map(params![file, name], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        for (next, imported) in hops {
+            let next_name = if imported == "*" { name } else { imported.as_str() };
+            if let Some(found) = self.find_export(&next, next_name, seen)? {
+                return Ok(Some(found));
+            }
+        }
+        Ok(None)
     }
 
-    pub fn import_target(&self, file: &str, local: &str) -> Result<Option<ImportTarget>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT i.resolved, i.source
-            FROM imports i JOIN import_specifiers s ON s.import_id = i.id
-            WHERE i.file = ?1 AND s.local = ?2
-            LIMIT 1",
-        )?;
-        let row = stmt
-            .query_row(params![file, local], |r| {
-                Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?))
-            })
-            .optional()?;
+    /// (Quelle, Pfad, importierter Name, Mitglied) für `Foo` oder `Foo.Bar`.
+    fn import_of(&self, file: &str, name: &str) -> Result<Option<(String, Option<String>, String, Option<String>)>> {
+        let (base, member) = match name.split_once('.') {
+            Some((b, m)) => (b, Some(m.to_string())),
+            None => (name, None),
+        };
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT i.source, i.resolved, s.imported
+                FROM imports i JOIN import_specifiers s ON s.import_id = i.id
+                WHERE i.file = ?1 AND s.local = ?2
+                LIMIT 1",
+                params![file, base],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, member.clone())),
+            )
+            .optional()?)
+    }
 
-        Ok(row.map(|(resolved, source)| match resolved {
-            Some(path) => ImportTarget::Project(path),
-            None => ImportTarget::Package(source),
-        }))
+    /// Welche Komponente im Projekt steckt hinter diesem JSX-Namen?
+    pub fn resolve_component(&self, file: &str, name: &str) -> Result<Option<(String, Symbol)>> {
+        let Some((_, resolved, imported, member)) = self.import_of(file, name)? else {
+            // Kein Import: in derselben Datei definiert
+            return Ok(self
+                .symbols_of_file(file)?
+                .into_iter()
+                .find(|s| s.name == name && s.kind == SymbolKind::Component)
+                .map(|s| (file.to_string(), s)));
+        };
+        let Some(path) = resolved else { return Ok(None) };
+        let wanted = match (imported.as_str(), member) {
+            ("*", Some(m)) => m,          // import * as UI  ->  <UI.Card>
+            (_, Some(_)) => return Ok(None), // <Card.Header>: noch nicht auflösbar
+            _ => imported,
+        };
+        self.find_export(&path, &wanted, &mut HashSet::new())
+    }
+
+    pub fn import_target(&self, file: &str, name: &str) -> Result<Option<ImportTarget>> {
+        let Some((source, resolved, _, _)) = self.import_of(file, name)? else {
+            return Ok(None);
+        };
+        let Some(path) = resolved else {
+            return Ok(Some(ImportTarget::Package(source)));
+        };
+        let real = self.resolve_component(file, name)?.map(|(f, _)| f);
+        Ok(Some(ImportTarget::Project(real.unwrap_or(path))))
+    }
+
+    pub fn jsx_usages(&self, file: &str, name: &str, is_default: bool) -> Result<Vec<JsxUsage>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT s.file, s.name, s.start_line, e.id, e.line, e.in_attribute, p.name, e.name
+            FROM jsx_elements e
+            JOIN symbols s ON s.id = e.owner
+            LEFT JOIN jsx_elements p ON p.id = e.parent
+            ORDER BY s.file, e.idx",
+        )?;
+        let all = stmt
+            .query_map([], |r| {
+                Ok((
+                    JsxUsage {
+                        file: r.get(0)?,
+                        owner: r.get(1)?,
+                        owner_start_line: r.get(2)?,
+                        element_id: r.get(3)?,
+                        line: r.get(4)?,
+                        in_attribute: r.get(5)?,
+                        parent_name: r.get(6)?,
+                    },
+                    r.get::<_, String>(7)?,
+                ))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        let mut out = Vec::new();
+        for (usage, element) in all {
+            if let Some((f, s)) = self.resolve_component(&usage.file, &element)? {
+                if f == file && (s.name == name || (is_default && s.is_default)) {
+                    out.push(usage);
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// Every file with its directive and the names it exports (`default` included).
@@ -498,20 +572,5 @@ impl Store {
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
-    }
-
-    /// Unter welchem Namen wurde `local` exportiert? (wichtig bei `as` und default)
-    pub fn imported_name(&self, file: &str, local: &str) -> Result<Option<String>> {
-        Ok(self
-            .conn
-            .query_row(
-                "SELECT s.imported
-                FROM imports i JOIN import_specifiers s ON s.import_id = i.id
-                WHERE i.file = ?1 AND s.local = ?2
-                LIMIT 1",
-                params![file, local],
-                |r| r.get(0),
-            )
-            .optional()?)
     }
 }

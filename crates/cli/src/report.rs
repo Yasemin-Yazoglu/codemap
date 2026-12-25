@@ -1,6 +1,6 @@
 //! Human-readable output for the CLI commands.
 use anyhow::Result;
-use codemap_core::model::{Directive, Symbol, AttrValue, JsxProp, SymbolKind};
+use codemap_core::model::{Directive, Symbol, AttrValue, JsxProp};
 use codemap_core::store::ImportTarget;
 use codemap_core::store::Store;
 use codemap_nextjs::{analyze, InterceptorKind, RouteFile, SourceFile};
@@ -455,7 +455,7 @@ fn write_component(
             None => writeln!(out)?,
         }
         // Zuerst in die Komponente hinein ...
-        if let Some((child_file, child)) = resolve_component(store, file, &row.name)? {
+        if let Some((child_file, child)) = store.resolve_component(file, &row.name)? {
             write_component(out, store, &child_file, &child, level + 1, visited)?;
         }
         // ... danach die Kinder, die hier im JSX stehen.
@@ -467,29 +467,4 @@ fn write_component(
     }
     visited.remove(&key);
     Ok(())
-}
-
-fn resolve_component(store: &Store, file: &str, name: &str) -> Result<Option<(String, Symbol)>> {
-    match store.import_target(file, name)? {
-        Some(ImportTarget::Package(_)) => Ok(None),
-        Some(ImportTarget::Project(path)) => {
-            let Some(imported) = store.imported_name(file, name)? else {
-                return Ok(None);
-            };
-            let found = store.symbols_of_file(&path)?.into_iter().find(|s| {
-                if imported == "default" {
-                    s.is_default
-                } else {
-                    s.name == imported
-                }
-            });
-            Ok(found.map(|s| (path, s)))
-        }
-        // Kein Import: vielleicht in derselben Datei definiert
-        None => Ok(store
-            .symbols_of_file(file)?
-            .into_iter()
-            .find(|s| s.name == name && s.kind == SymbolKind::Component)
-            .map(|s| (file.to_string(), s))),
-    }
 }
