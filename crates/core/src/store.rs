@@ -117,6 +117,9 @@ pub struct JsxUsage {
     pub parent_name: Option<String>,
 }
 
+/// (Quelle, aufgelöster Pfad, importierter Name, Mitglied)
+type ImportRow = (String, Option<String>, String, Option<String>);
+
 pub struct Store {
     conn: Connection,
 }
@@ -431,7 +434,7 @@ impl Store {
         &self,
         file: &str,
         name: &str,
-    ) -> Result<Option<(String, Option<String>, String, Option<String>)>> {
+    ) -> Result<Option<ImportRow>> {
         let (base, member) = match name.split_once('.') {
             Some((b, m)) => (b, Some(m.to_string())),
             None => (name, None),
