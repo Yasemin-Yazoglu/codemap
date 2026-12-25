@@ -170,3 +170,38 @@ fn flow_follows_components_across_files() {
     assert!(out.contains("CustomTooltip  -> components/CustomTooltip.tsx"));
     assert!(out.contains("div"));
 }
+
+#[test]
+fn follows_re_exports_and_namespace_components() {
+    let dir = std::env::temp_dir().join(format!("codemap-barrel-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("app")).unwrap();
+    std::fs::create_dir_all(dir.join("components")).unwrap();
+
+    let write = |path: &str, code: &str| std::fs::write(dir.join(path), code).unwrap();
+    write(
+        "components/Card.tsx",
+        "export function Card() { return <div />; }\n",
+    );
+    write("components/index.ts", "export * from \"./Card\";\n");
+    write(
+        "app/page.tsx",
+        "import { Card } from \"../components\";\n\
+         import * as UI from \"../components\";\n\
+         export default function Home() { return <main><Card /><UI.Card /></main>; }\n",
+    );
+
+    let mut store = Store::open_in_memory().unwrap();
+    indexer::index_project(&dir, &mut store).unwrap();
+
+    let flow = report::flow(&store, "/").unwrap();
+    println!("{flow}");
+    assert!(flow.contains("Card  -> components/Card.tsx"));
+    assert!(flow.contains("UI.Card  -> components/Card.tsx"));
+
+    let usages = report::usages(&store, "Card").unwrap();
+    println!("{usages}");
+    assert_eq!(usages.matches("Home  app/page.tsx:3").count(), 2);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
