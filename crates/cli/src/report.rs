@@ -1,6 +1,6 @@
 //! Human-readable output for the CLI commands.
 use anyhow::Result;
-use codemap_core::model::{Directive, Symbol, AttrValue, JsxProp};
+use codemap_core::model::{Directive, Symbol, AttrValue, JsxProp, SymbolKind};
 use codemap_core::store::ImportTarget;
 use codemap_core::store::Store;
 use codemap_nextjs::{analyze, InterceptorKind, RouteFile, SourceFile};
@@ -371,4 +371,125 @@ pub fn props(store: &Store, name: &str) -> Result<String> {
     }
 
     Ok(out)
+}
+
+pub fn flow(store: &Store, url: &str) -> Result<String> {
+    let files: Vec<SourceFile> = store
+        .file_summaries()?
+        .into_iter()
+        .map(|s| SourceFile {
+            path: s.path,
+            directive: s.directive,
+            exports: s.exports,
+        })
+        .collect();
+    let app = analyze(&files);
+    let mut out = String::new();
+
+    let Some(route) = app.routes.iter().find(|r| r.url == url) else {
+        writeln!(out, "No route `{url}`. Run `codemap routes` to list all routes.")?;
+        return Ok(out);
+    };
+
+    writeln!(out, "Route {url}")?;
+    if let Some(i) = &app.interceptor {
+        writeln!(out, "  interceptor  {} (matcher not analyzed)", i.path)?;
+    }
+    for layout in &route.layouts {
+        writeln!(out, "  layout  {}", describe(layout))?;
+        write_entry(&mut out, store, &layout.path)?;
+    }
+    for b in &route.boundaries {
+        writeln!(out, "  {}  {}", b.kind.as_str(), b.path)?;
+    }
+    if route.methods.is_empty() {
+        writeln!(out, "  page  {}", describe(&route.entry))?;
+        write_entry(&mut out, store, &route.entry.path)?;
+    } else {
+        let methods = route.methods.join(", ");
+        writeln!(out, "  handler  {}  {{{methods}}}", route.entry.path)?;
+    }
+    Ok(out)
+}
+
+/// Gibt den Default-Export einer Page oder eines Layouts samt Baum aus.
+fn write_entry(out: &mut String, store: &Store, file: &str) -> Result<()> {
+    let symbols = store.symbols_of_file(file)?;
+    if let Some(sym) = symbols.iter().find(|s| s.is_default) {
+        writeln!(out, "    {}", sym.name)?;
+        let mut visited = HashSet::new();
+        write_component(out, store, file, sym, 3, &mut visited)?;
+    }
+    Ok(())
+}
+
+fn write_component(
+    out: &mut String,
+    store: &Store,
+    file: &str,
+    sym: &Symbol,
+    depth: usize,
+    visited: &mut HashSet<(String, u32)>,
+) -> Result<()> {
+    let key = (file.to_string(), sym.start_line);
+    if !visited.insert(key.clone()) {
+        return Ok(()); // Zyklus
+    }
+    let rows = store.jsx_of_symbol(file, &sym.name, sym.start_line)?;
+    // Ids der JSX-Elemente, deren Kinder noch ausgegeben werden müssen
+    let mut stack: Vec<(usize, usize)> = (0..rows.len())
+        .rev()
+        .filter(|&i| rows[i].parent.is_none())
+        .map(|i| (i, depth))
+        .collect();
+
+    while let Some((i, level)) = stack.pop() {
+        let row = &rows[i];
+        write!(out, "{}{}", "  ".repeat(level), row.name)?;
+        match store.import_target(file, &row.name)? {
+            Some(ImportTarget::Project(path)) => {
+                let dir = store.directive_of(&path)?;
+                writeln!(out, "  -> {path}{}", tag(dir))?;
+            }
+            Some(ImportTarget::Package(name)) => writeln!(out, "  -> {name}")?,
+            None => writeln!(out)?,
+        }
+        // Zuerst in die Komponente hinein ...
+        if let Some((child_file, child)) = resolve_component(store, file, &row.name)? {
+            write_component(out, store, &child_file, &child, level + 1, visited)?;
+        }
+        // ... danach die Kinder, die hier im JSX stehen.
+        for j in (0..rows.len()).rev() {
+            if rows[j].parent == Some(row.id) {
+                stack.push((j, level + 1));
+            }
+        }
+    }
+    visited.remove(&key);
+    Ok(())
+}
+
+fn resolve_component(store: &Store, file: &str, name: &str) -> Result<Option<(String, Symbol)>> {
+    match store.import_target(file, name)? {
+        Some(ImportTarget::Package(_)) => Ok(None),
+        Some(ImportTarget::Project(path)) => {
+            let Some(imported) = store.imported_name(file, name)? else {
+                return Ok(None);
+            };
+            let found = store.symbols_of_file(&path)?.into_iter().find(|s| {
+                if imported == "default" {
+                    s.is_default
+                } else {
+                    s.name == imported
+                }
+            });
+            Ok(found.map(|s| (path, s)))
+        }
+        // Kein Import: vielleicht in derselben Datei definiert
+        None => Ok(store
+            .symbols_of_file(file)?
+            .into_iter()
+            .find(|s| s.name == name && s.kind == SymbolKind::Component)
+            .map(|s| (file.to_string(), s))),
+    }
 }

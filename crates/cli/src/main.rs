@@ -37,6 +37,9 @@ enum Command {
     Props {
         name: String,
     },
+
+    /// Show everything that gets rendered for a route.
+    Flow { url: String },
 }
 
 fn open_store(root: &std::path::Path) -> Result<Store> {
@@ -79,6 +82,7 @@ fn main() -> Result<()> {
         Command::Tree { name } => print!("{}", report::tree(&store, &name)?),
         Command::Usages { name } => print!("{}", report::usages(&store, &name)?),
         Command::Props { name } => print!("{}", report::props(&store, &name)?),
+        Command::Flow { url } => print!("{}", report::flow(&store, &url)?),
     }
     Ok(())
 }

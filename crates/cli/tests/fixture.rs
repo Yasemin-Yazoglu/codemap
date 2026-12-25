@@ -159,3 +159,14 @@ fn props_shows_where_the_data_comes_from() {
         ]
     );
 }
+
+#[test]
+fn flow_follows_components_across_files() {
+    let out = report::flow(&indexed(), "/analysis").unwrap();
+    println!("{out}");
+    assert!(out.contains("Route /analysis"));
+    assert!(out.contains("app/analysis/page.tsx"));
+    assert!(out.contains("AnalysisChart  -> components/AnalysisChart.tsx"));
+    assert!(out.contains("CustomTooltip  -> components/CustomTooltip.tsx"));
+    assert!(out.contains("div"));
+}

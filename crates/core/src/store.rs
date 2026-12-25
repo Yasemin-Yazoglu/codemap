@@ -480,4 +480,38 @@ impl Store {
 
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
+
+    /// Alle Symbole einer Datei.
+    pub fn symbols_of_file(&self, file: &str) -> Result<Vec<Symbol>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT name, kind, exported, is_default, start_line, end_line
+            FROM symbols WHERE file = ?1 ORDER BY start_line",
+        )?;
+        let rows = stmt.query_map(params![file], |r| {
+            Ok(Symbol {
+                name: r.get(0)?,
+                kind: SymbolKind::parse(&r.get::<_, String>(1)?),
+                exported: r.get(2)?,
+                is_default: r.get(3)?,
+                start_line: r.get(4)?,
+                end_line: r.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Unter welchem Namen wurde `local` exportiert? (wichtig bei `as` und default)
+    pub fn imported_name(&self, file: &str, local: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT s.imported
+                FROM imports i JOIN import_specifiers s ON s.import_id = i.id
+                WHERE i.file = ?1 AND s.local = ?2
+                LIMIT 1",
+                params![file, local],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
 }
