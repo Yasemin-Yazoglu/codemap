@@ -106,6 +106,7 @@ pub struct FileIndex {
     pub symbols: Vec<Symbol>,
     pub imports: Vec<Import>,
     pub jsx: Vec<JsxElement>,
+    pub locals: Vec<LocalVar>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,6 +137,13 @@ pub struct JsxElement {
     pub parent: Option<usize>,
     pub in_attribute: Option<String>,
     pub owner: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalVar {
+    pub name: String,
+    pub value: String,
+    pub owner: usize,
 }
 
 #[cfg(test)]

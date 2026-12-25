@@ -7,6 +7,7 @@ use codemap_nextjs::{analyze, InterceptorKind, RouteFile, SourceFile};
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::fmt::Write;
+use codemap_core::store::JsxUsage;
 
 fn tag(d: Directive) -> &'static str {
     match d {
@@ -359,13 +360,7 @@ pub fn props(store: &Store, name: &str) -> Result<String> {
                     }
                 };
                 let Some(expr) = expr else { continue };
-                for ident in expr.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$')) {
-                    match store.import_target(&u.file, ident)? {
-                        Some(ImportTarget::Project(path)) => writeln!(out, "      {ident}  -> {path}")?,
-                        Some(ImportTarget::Package(pkg)) => writeln!(out, "      {ident}  -> {pkg}")?,
-                        None => {}
-                    }            
-                }
+                write_sources(&mut out, store, &u, expr, 3, &mut HashSet::new())?;
             }
         }
     }
@@ -466,5 +461,32 @@ fn write_component(
         }
     }
     visited.remove(&key);
+    Ok(())
+}
+
+fn write_sources(
+    out: &mut String,
+    store: &Store,
+    u: &JsxUsage,
+    expr: &str,
+    depth: usize,
+    seen: &mut HashSet<String>,
+) -> Result<()> {
+    let indent = "  ".repeat(depth);
+    for ident in expr.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$')) {
+        if !seen.insert(ident.to_string()) {
+            continue;
+        }
+        if let Some(value) = store.local_value(&u.file, u.owner_start_line, ident)? {
+            writeln!(out, "{indent}{ident} = {value}")?;
+            write_sources(out, store, u, &value, depth + 1, seen)?;
+        } else {
+            match store.import_target(&u.file, ident)? {
+                Some(ImportTarget::Project(path)) => writeln!(out, "{indent}{ident}  -> {path}")?,
+                Some(ImportTarget::Package(pkg)) => writeln!(out, "{indent}{ident}  -> {pkg}")?,
+                None => {}
+            }
+        }
+    }
     Ok(())
 }

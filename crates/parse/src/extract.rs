@@ -31,6 +31,7 @@ pub fn extract(path: &str, source: &str) -> Result<FileIndex> {
         imports: Vec::new(),
         pending: Vec::new(),
         jsx: Vec::new(),
+        locals: Vec::new(),
     };
     for i in 0..root.named_child_count() {
         let Some(node) = root.named_child(i) else {
@@ -44,6 +45,9 @@ pub fn extract(path: &str, source: &str) -> Result<FileIndex> {
         }
         let owner = (ex.symbols.len() > before).then_some(before);
         ex.extract_jsx(node, None, None, owner);
+        if let Some(owner) = owner {
+            ex.extract_locals(node, owner, false);
+        }
     }
     ex.apply_pending();
 
@@ -54,6 +58,7 @@ pub fn extract(path: &str, source: &str) -> Result<FileIndex> {
         symbols: ex.symbols,
         imports: ex.imports,
         jsx: ex.jsx,
+        locals: ex.locals,
     })
 }
 
@@ -102,6 +107,7 @@ struct Extractor<'a> {
     /// `(local name, exported-as name)` from `export { a as b }` / `export default a`.
     pending: Vec<(String, String)>,
     jsx: Vec<JsxElement>,
+    locals: Vec<LocalVar>,
 }
 
 impl<'a> Extractor<'a> {
@@ -452,6 +458,34 @@ impl<'a> Extractor<'a> {
             }
             // Recursive call
             self.extract_jsx(child, parent_index, attribute, owner);
+        }
+    }
+
+    fn extract_locals(&mut self, node: Node, owner: usize, in_body: bool) {
+        let in_body = in_body || node.kind() == "statement_block";
+        if in_body && node.kind() == "variable_declarator" {
+            if let (Some(pattern), Some(value)) =
+                (node.child_by_field_name("name"), node.child_by_field_name("value"))
+            {
+                let value = self.text(value).split_whitespace().collect::<Vec<_>>().join(" ");
+                self.pattern_names(pattern, &value, owner);
+            }
+        }
+        let mut cursor = node.walk();
+        for child in node.children(&mut cursor) {
+            self.extract_locals(child, owner, in_body);
+        }
+    }
+    
+    /// Auch `const { a } = ...` und `const [a, b] = ...`
+    fn pattern_names(&mut self, node: Node, value: &str, owner: usize) {
+        if matches!(node.kind(), "identifier" | "shorthand_property_identifier_pattern") {
+            let name = self.text(node).to_string();
+            self.locals.push(LocalVar { name, value: value.to_string(), owner });
+        }
+        let mut cursor = node.walk();
+        for child in node.named_children(&mut cursor) {
+            self.pattern_names(child, value, owner);
         }
     }
 }

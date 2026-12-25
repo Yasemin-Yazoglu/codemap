@@ -5,7 +5,7 @@ use rusqlite::{params, Connection};
 use std::path::Path;
 use std::collections::HashSet;
 
-const SCHEMA_VERSION: &str = "2";
+const SCHEMA_VERSION: &str = "3";
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -19,6 +19,12 @@ CREATE TABLE IF NOT EXISTS symbols (
     start_line INTEGER NOT NULL, end_line INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_symbols_name ON symbols(name);
 CREATE INDEX IF NOT EXISTS idx_symbols_file ON symbols(file);
+CREATE TABLE IF NOT EXISTS locals (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    value TEXT NOT NULL,
+    owner INTEGER NOT NULL REFERENCES symbols(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS jsx_elements (
     id INTEGER PRIMARY KEY,
     idx INTEGER NOT NULL,
@@ -68,6 +74,7 @@ DROP TABLE IF EXISTS import_specifiers;
 DROP TABLE IF EXISTS imports;
 DROP TABLE IF EXISTS jsx_props;
 DROP TABLE IF EXISTS jsx_elements;
+DROP TABLE IF EXISTS locals;
 DROP TABLE IF EXISTS symbols; 
 DROP TABLE IF EXISTS files; 
 DROP TABLE IF EXISTS meta;
@@ -277,6 +284,12 @@ impl Store {
                     params![kind, name, value, value_kind, jsx_id, prop_idx as i64,],
                 )?;
             }
+        }
+        for l in &f.locals {
+            tx.execute(
+                "INSERT INTO locals(name, value, owner) VALUES (?1, ?2, ?3)",
+                params![l.name, l.value, symbol_ids[l.owner]],
+            )?;
         }
         tx.commit()?;
         Ok(())
@@ -572,5 +585,17 @@ impl Store {
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn local_value(&self, file: &str, owner_start_line: u32, name: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT l.value FROM locals l JOIN symbols s ON l.owner = s.id
+                 WHERE s.file = ?1 AND s.start_line = ?2 AND l.name = ?3",
+                params![file, owner_start_line, name],
+                |r| r.get(0),
+            )
+            .optional()?)
     }
 }

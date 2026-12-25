@@ -156,6 +156,8 @@ fn props_shows_where_the_data_comes_from() {
             "  AnalysisPage  app/analysis/page.tsx:7",
             "    data={buildMonthlyData(receipts)}",
             "      buildMonthlyData  -> lib/analysis.ts",
+            "      receipts = await getReceipts()",
+            "        getReceipts  -> lib/db.ts",
         ]
     );
 }
