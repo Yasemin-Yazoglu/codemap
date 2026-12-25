@@ -21,7 +21,27 @@ enum Command {
     /// List App Router routes with their layouts and route-handler methods.
     Routes,
     /// Show where a function, component or variable is defined and who imports it.
-    Show { name: String },
+    Show {
+        name: String,
+    },
+    /// Show the JSX render structure of a component.
+    Tree {
+        name: String,
+    },
+
+    Usages {
+        name: String,
+    },
+
+    /// Show which props a component receives and where the values come from.
+    Props {
+        name: String,
+    },
+
+    /// Show everything that gets rendered for a route.
+    Flow {
+        url: String,
+    },
 }
 
 fn open_store(root: &std::path::Path) -> Result<Store> {
@@ -61,6 +81,10 @@ fn main() -> Result<()> {
         }
         Command::Routes => print!("{}", report::routes(&store)?),
         Command::Show { name } => print!("{}", report::show(&store, &name)?),
+        Command::Tree { name } => print!("{}", report::tree(&store, &name)?),
+        Command::Usages { name } => print!("{}", report::usages(&store, &name)?),
+        Command::Props { name } => print!("{}", report::props(&store, &name)?),
+        Command::Flow { url } => print!("{}", report::flow(&store, &url)?),
     }
     Ok(())
 }

@@ -95,3 +95,123 @@ fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
         }
     }
 }
+
+#[test]
+fn tree_shows_render_structure_of_a_component() {
+    let out = report::tree(&indexed(), "AnalysisChart").unwrap();
+    println!("{out}");
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        lines,
+        vec![
+            "AnalysisChart  components/AnalysisChart.tsx:7-16 [client]",
+            "  BarChart  :9  -> recharts",
+            "    XAxis  :10  -> recharts",
+            "    YAxis  :11  -> recharts",
+            "    Tooltip  :12  -> recharts",
+            "      CustomTooltip  :12  (in content)  -> components/CustomTooltip.tsx",
+            "    Bar  :13  -> recharts",
+        ]
+    );
+}
+
+#[test]
+fn tree_only_contains_elements_owned_by_the_component() {
+    let out = report::tree(&indexed(), "CustomTooltip").unwrap();
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        lines,
+        vec![
+            "CustomTooltip  components/CustomTooltip.tsx:1-4",
+            "  div  :3"
+        ]
+    );
+}
+
+#[test]
+fn usages_shows_where_components_are_used() {
+    let out = report::usages(&indexed(), "CustomTooltip").unwrap();
+    println!("{out}");
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        lines,
+        vec![
+            "CustomTooltip  components/CustomTooltip.tsx:1-4",
+            "  AnalysisChart  components/AnalysisChart.tsx:12  (als Tooltip content)",
+            "    AnalysisPage  app/analysis/page.tsx:7",
+            "      Route /analysis"
+        ]
+    );
+}
+
+#[test]
+fn props_shows_where_the_data_comes_from() {
+    let out = report::props(&indexed(), "AnalysisChart").unwrap();
+    println!("{out}");
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        lines,
+        vec![
+            "AnalysisChart  components/AnalysisChart.tsx:7-16",
+            "  AnalysisPage  app/analysis/page.tsx:7",
+            "    data={buildMonthlyData(receipts)}",
+            "      buildMonthlyData  -> lib/analysis.ts",
+            "      receipts = await getReceipts()",
+            "        getReceipts  -> lib/db.ts",
+        ]
+    );
+}
+
+#[test]
+fn flow_follows_components_across_files() {
+    let out = report::flow(&indexed(), "/analysis").unwrap();
+    println!("{out}");
+    assert!(out.contains("Route /analysis"));
+    assert!(out.contains("app/analysis/page.tsx"));
+    assert!(out.contains("AnalysisChart  -> components/AnalysisChart.tsx"));
+    assert!(out.contains("CustomTooltip  -> components/CustomTooltip.tsx"));
+    assert!(out.contains("div"));
+}
+
+#[test]
+fn follows_re_exports_and_namespace_components() {
+    let dir = std::env::temp_dir().join(format!("codemap-barrel-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("app")).unwrap();
+    std::fs::create_dir_all(dir.join("components")).unwrap();
+
+    let write = |path: &str, code: &str| std::fs::write(dir.join(path), code).unwrap();
+    write(
+        "components/Card.tsx",
+        "export function Card() { return <div />; }\n",
+    );
+    write("components/index.ts", "export * from \"./Card\";\n");
+    write(
+        "app/page.tsx",
+        "import { Card } from \"../components\";\n\
+         import * as UI from \"../components\";\n\
+         export default function Home() { return <main><Card /><UI.Card /></main>; }\n",
+    );
+
+    let mut store = Store::open_in_memory().unwrap();
+    indexer::index_project(&dir, &mut store).unwrap();
+
+    let flow = report::flow(&store, "/").unwrap();
+    println!("{flow}");
+    assert!(flow.contains("Card  -> components/Card.tsx"));
+    assert!(flow.contains("UI.Card  -> components/Card.tsx"));
+
+    let usages = report::usages(&store, "Card").unwrap();
+    println!("{usages}");
+    assert_eq!(usages.matches("Home  app/page.tsx:3").count(), 2);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn props_traces_local_variables() {
+    let out = report::props(&indexed(), "AnalysisChart").unwrap();
+    println!("{out}");
+    assert!(out.contains("receipts = await getReceipts()"));
+    assert!(out.contains("getReceipts  -> lib/db.ts"));
+}

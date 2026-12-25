@@ -105,4 +105,95 @@ pub struct FileIndex {
     pub directive: Directive,
     pub symbols: Vec<Symbol>,
     pub imports: Vec<Import>,
+    pub jsx: Vec<JsxElement>,
+    pub locals: Vec<LocalVar>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum JsxProp {
+    Attribute(JsxAttribute),
+    Spread(String),
+}
+
+// Jsx attribute values
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AttrValue {
+    None,
+    StringFragment(String),
+    JsxExpression(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JsxAttribute {
+    pub name: String,
+    pub value: AttrValue,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JsxElement {
+    pub name: String,
+    pub line: u32,
+    pub props: Vec<JsxProp>,
+    pub parent: Option<usize>,
+    pub in_attribute: Option<String>,
+    pub owner: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalVar {
+    pub name: String,
+    pub value: String,
+    pub owner: usize,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_tooltip_example_by_hand() {
+        let elements: Vec<JsxElement> = vec![
+            JsxElement {
+                name: "BarChart".to_string(),
+                line: 9,
+                props: vec![
+                    JsxProp::Attribute(JsxAttribute {
+                        name: "width".to_string(),
+                        value: AttrValue::JsxExpression(600.to_string()),
+                    }),
+                    JsxProp::Attribute(JsxAttribute {
+                        name: "height".to_string(),
+                        value: AttrValue::JsxExpression(300.to_string()),
+                    }),
+                    JsxProp::Attribute(JsxAttribute {
+                        name: "data".to_string(),
+                        value: AttrValue::JsxExpression("data".to_string()),
+                    }),
+                ],
+                parent: None,
+                in_attribute: None,
+                owner: None,
+            },
+            JsxElement {
+                name: "Tooltip".to_string(),
+                line: 12,
+                props: vec![JsxProp::Attribute(JsxAttribute {
+                    name: "content".to_string(),
+                    value: AttrValue::JsxExpression("<CustomTooltip />".to_string()),
+                })],
+                parent: Some(0),
+                in_attribute: None,
+                owner: None,
+            },
+            JsxElement {
+                name: "CustomTooltip".to_string(),
+                line: 12,
+                props: Vec::new(),
+                parent: Some(1),
+                in_attribute: Some("content".to_string()),
+                owner: None,
+            },
+        ];
+        assert_eq!(elements[2].in_attribute, Some("content".to_string()));
+    }
 }
