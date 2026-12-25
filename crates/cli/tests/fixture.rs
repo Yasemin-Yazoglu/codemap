@@ -205,3 +205,11 @@ fn follows_re_exports_and_namespace_components() {
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn props_traces_local_variables() {
+    let out = report::props(&indexed(), "AnalysisChart").unwrap();
+    println!("{out}");
+    assert!(out.contains("receipts = await getReceipts()"));
+    assert!(out.contains("getReceipts  -> lib/db.ts"));
+}
