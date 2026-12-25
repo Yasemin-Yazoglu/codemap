@@ -430,11 +430,7 @@ impl Store {
     }
 
     /// (Quelle, Pfad, importierter Name, Mitglied) für `Foo` oder `Foo.Bar`.
-    fn import_of(
-        &self,
-        file: &str,
-        name: &str,
-    ) -> Result<Option<ImportRow>> {
+    fn import_of(&self, file: &str, name: &str) -> Result<Option<ImportRow>> {
         let (base, member) = match name.split_once('.') {
             Some((b, m)) => (b, Some(m.to_string())),
             None => (name, None),
