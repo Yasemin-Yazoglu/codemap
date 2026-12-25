@@ -2,8 +2,8 @@ use crate::model::*;
 use anyhow::{Context, Result};
 use rusqlite::OptionalExtension;
 use rusqlite::{params, Connection};
-use std::path::Path;
 use std::collections::HashSet;
+use std::path::Path;
 
 const SCHEMA_VERSION: &str = "3";
 
@@ -391,7 +391,12 @@ impl Store {
             return Ok(None);
         }
         let own = self.symbols_of_file(file)?.into_iter().find(|s| {
-            s.exported && if name == "default" { s.is_default } else { s.name == name }
+            s.exported
+                && if name == "default" {
+                    s.is_default
+                } else {
+                    s.name == name
+                }
         });
         if let Some(s) = own {
             return Ok(Some((file.to_string(), s)));
@@ -409,7 +414,11 @@ impl Store {
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         for (next, imported) in hops {
-            let next_name = if imported == "*" { name } else { imported.as_str() };
+            let next_name = if imported == "*" {
+                name
+            } else {
+                imported.as_str()
+            };
             if let Some(found) = self.find_export(&next, next_name, seen)? {
                 return Ok(Some(found));
             }
@@ -418,7 +427,11 @@ impl Store {
     }
 
     /// (Quelle, Pfad, importierter Name, Mitglied) für `Foo` oder `Foo.Bar`.
-    fn import_of(&self, file: &str, name: &str) -> Result<Option<(String, Option<String>, String, Option<String>)>> {
+    fn import_of(
+        &self,
+        file: &str,
+        name: &str,
+    ) -> Result<Option<(String, Option<String>, String, Option<String>)>> {
         let (base, member) = match name.split_once('.') {
             Some((b, m)) => (b, Some(m.to_string())),
             None => (name, None),
@@ -446,9 +459,11 @@ impl Store {
                 .find(|s| s.name == name && s.kind == SymbolKind::Component)
                 .map(|s| (file.to_string(), s)));
         };
-        let Some(path) = resolved else { return Ok(None) };
+        let Some(path) = resolved else {
+            return Ok(None);
+        };
         let wanted = match (imported.as_str(), member) {
-            ("*", Some(m)) => m,          // import * as UI  ->  <UI.Card>
+            ("*", Some(m)) => m,             // import * as UI  ->  <UI.Card>
             (_, Some(_)) => return Ok(None), // <Card.Header>: noch nicht auflösbar
             _ => imported,
         };
@@ -562,7 +577,10 @@ impl Store {
                 "expression" => AttrValue::JsxExpression(r.get(2)?),
                 _ => AttrValue::None,
             };
-            Ok(JsxProp::Attribute(JsxAttribute { name: r.get(1)?, value }))
+            Ok(JsxProp::Attribute(JsxAttribute {
+                name: r.get(1)?,
+                value,
+            }))
         })?;
 
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -587,7 +605,12 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    pub fn local_value(&self, file: &str, owner_start_line: u32, name: &str) -> Result<Option<String>> {
+    pub fn local_value(
+        &self,
+        file: &str,
+        owner_start_line: u32,
+        name: &str,
+    ) -> Result<Option<String>> {
         Ok(self
             .conn
             .query_row(

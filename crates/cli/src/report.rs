@@ -1,13 +1,13 @@
 //! Human-readable output for the CLI commands.
 use anyhow::Result;
-use codemap_core::model::{Directive, Symbol, AttrValue, JsxProp};
+use codemap_core::model::{AttrValue, Directive, JsxProp, Symbol};
 use codemap_core::store::ImportTarget;
+use codemap_core::store::JsxUsage;
 use codemap_core::store::Store;
 use codemap_nextjs::{analyze, InterceptorKind, RouteFile, SourceFile};
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::fmt::Write;
-use codemap_core::store::JsxUsage;
 
 fn tag(d: Directive) -> &'static str {
     match d {
@@ -353,7 +353,7 @@ pub fn props(store: &Store, name: &str) -> Result<String> {
                             writeln!(out, "    {}", a.name)?;
                             None
                         }
-                    }
+                    },
                     JsxProp::Spread(v) => {
                         writeln!(out, "    {{...{v}}}")?;
                         Some(v)
@@ -382,7 +382,10 @@ pub fn flow(store: &Store, url: &str) -> Result<String> {
     let mut out = String::new();
 
     let Some(route) = app.routes.iter().find(|r| r.url == url) else {
-        writeln!(out, "No route `{url}`. Run `codemap routes` to list all routes.")?;
+        writeln!(
+            out,
+            "No route `{url}`. Run `codemap routes` to list all routes."
+        )?;
         return Ok(out);
     };
 

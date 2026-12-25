@@ -39,7 +39,9 @@ enum Command {
     },
 
     /// Show everything that gets rendered for a route.
-    Flow { url: String },
+    Flow {
+        url: String,
+    },
 }
 
 fn open_store(root: &std::path::Path) -> Result<Store> {

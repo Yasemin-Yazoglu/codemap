@@ -464,10 +464,15 @@ impl<'a> Extractor<'a> {
     fn extract_locals(&mut self, node: Node, owner: usize, in_body: bool) {
         let in_body = in_body || node.kind() == "statement_block";
         if in_body && node.kind() == "variable_declarator" {
-            if let (Some(pattern), Some(value)) =
-                (node.child_by_field_name("name"), node.child_by_field_name("value"))
-            {
-                let value = self.text(value).split_whitespace().collect::<Vec<_>>().join(" ");
+            if let (Some(pattern), Some(value)) = (
+                node.child_by_field_name("name"),
+                node.child_by_field_name("value"),
+            ) {
+                let value = self
+                    .text(value)
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 self.pattern_names(pattern, &value, owner);
             }
         }
@@ -476,12 +481,19 @@ impl<'a> Extractor<'a> {
             self.extract_locals(child, owner, in_body);
         }
     }
-    
+
     /// Auch `const { a } = ...` und `const [a, b] = ...`
     fn pattern_names(&mut self, node: Node, value: &str, owner: usize) {
-        if matches!(node.kind(), "identifier" | "shorthand_property_identifier_pattern") {
+        if matches!(
+            node.kind(),
+            "identifier" | "shorthand_property_identifier_pattern"
+        ) {
             let name = self.text(node).to_string();
-            self.locals.push(LocalVar { name, value: value.to_string(), owner });
+            self.locals.push(LocalVar {
+                name,
+                value: value.to_string(),
+                owner,
+            });
         }
         let mut cursor = node.walk();
         for child in node.named_children(&mut cursor) {
