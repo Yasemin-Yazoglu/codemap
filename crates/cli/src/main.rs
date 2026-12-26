@@ -64,6 +64,8 @@ enum NoteAction {
     Approve,
     Delete,
     List,
+    /// Where the function or component is used.
+    Uses,
 }
 
 fn open_store(root: &std::path::Path) -> Result<Store> {
@@ -120,6 +122,7 @@ fn main() -> Result<()> {
                 NoteAction::Approve => notes::approve(&store, &root, &file, name()?)?,
                 NoteAction::Delete => notes::delete(&store, &root, &file, name()?)?,
                 NoteAction::List => notes::list(&store, &root, &file)?,
+                NoteAction::Uses => notes::uses(&store, &root, &file, name()?)?,
             };
             println!("{result}");
         }

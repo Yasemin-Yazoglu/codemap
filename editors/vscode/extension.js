@@ -85,7 +85,7 @@ function activate(context) {
       const link = (label, command) =>
         `[${label}](command:${command}?${encodeURIComponent(JSON.stringify([definition]))})`;
       const md = new vscode.MarkdownString();
-      md.isTrusted = { enabledCommands: ['codemap.edit', 'codemap.delete', 'codemap.approve', 'codemap.why'] };
+      md.isTrusted = { enabledCommands: ['codemap.edit', 'codemap.delete', 'codemap.approve'] };
       md.appendMarkdown(`**${info.name}** — ${info.file}:${info.line}\n\n`);
       if (info.stale) md.appendMarkdown('⚠ **The code changed after this was written.**\n\n');
       // appendText escapes the note, so it can never contain working links.
@@ -94,7 +94,7 @@ function activate(context) {
       const links = info.text
         ? [info.stale && link('✓ Still correct', 'codemap.approve'), link('Edit', 'codemap.edit'), link('Delete', 'codemap.delete')]
         : [link('Add explanation', 'codemap.edit')];
-      links.push(link('Why does it exist?', 'codemap.why'));
+      links.push(link('Where is it used?', 'codemap.edit'));
       md.appendMarkdown(`\n\n---\n${links.filter(Boolean).join(' · ')}`);
       return new vscode.Hover(md, requested.range);
     },
@@ -109,42 +109,95 @@ function activate(context) {
     markAll();
   }
 
-  // A small editor window: VS Code input boxes only allow a single line.
-  const edit = (target) => run(async () => {
-    const info = await note(target, 'get');
-    const panel = vscode.window.createWebviewPanel('codemapNote', `Explain ${target.name}`,
-      vscode.ViewColumn.Beside, { enableScripts: true, retainContextWhenHidden: true });
+  // One panel for everything about a function; it is reused, never "unsaved".
+  let panel;
+  let current;
+
+  async function render() {
+    const info = await note(current, 'get');
+    const uses = await note(current, 'uses');
     const nonce = require('crypto').randomBytes(16).toString('hex');
+    const places = [];
+    const tree = (list) => `<ul>${list.map((u) => {
+      const id = places.push(u) - 1;
+      const pages = u.pages.map((p) => `<span class="page">${escapeHtml(p)}</span>`).join('');
+      return `<li><a href="#" data-open="${id}"><b>${escapeHtml(u.name)}</b></a> ${pages}
+<div class="where">${escapeHtml(u.file)}:${u.line}</div>
+<code>${escapeHtml(u.code)}</code>${u.usedBy.length ? tree(u.usedBy) : ''}</li>`;
+    }).join('')}</ul>`;
+    const usedIn = uses.length ? tree(uses) : '<p class="where">No usage found in your code.</p>';
+
+    panel.title = `codemap: ${info.name}`;
+    panel.places = places;
     panel.webview.html = `<!DOCTYPE html><html><head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'">
 <style nonce="${nonce}">
 body { font-family: var(--vscode-font-family); padding: 12px; }
-textarea { width: 100%; box-sizing: border-box; background: var(--vscode-input-background); color: var(--vscode-input-foreground); }
-button { margin-top: 8px; padding: 6px 14px; background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: 0; }
+textarea { width: 100%; box-sizing: border-box; font-family: inherit; padding: 8px; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, transparent); }
+button { margin: 8px 6px 0 0; padding: 5px 14px; background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: 0; cursor: pointer; }
+.warn { color: var(--vscode-editorWarning-foreground); }
+.where { opacity: .7; font-size: .9em; }
+ul { list-style: none; padding-left: 14px; border-left: 2px solid var(--vscode-textLink-foreground); }
+li { margin: 10px 0; }
+.page { margin-left: 6px; padding: 1px 8px; border-radius: 8px; font-size: .8em; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
 </style></head><body>
-<h3>${escapeHtml(target.name)}</h3>
-<textarea id="text" rows="10" autofocus placeholder="What does it do, and why does it exist?">${escapeHtml(info.text || '')}</textarea>
-<button id="save">Save</button>
+<h2>${escapeHtml(info.name)}</h2>
+<div class="where">${escapeHtml(info.file)}:${info.line}</div>
+<h3>Explanation</h3>
+${info.stale ? '<p class="warn">⚠ The code changed after this was written.</p>' : ''}
+<textarea id="text" rows="10" placeholder="What does it do?">${escapeHtml(info.text || '')}</textarea>
+<button data-action="set">Save</button>
+${info.stale ? '<button data-action="approve">✓ Still correct</button>' : ''}
+${info.text ? '<button data-action="delete">Delete</button>' : ''}
+<h3>Used in</h3>
+${usedIn}
 <script nonce="${nonce}">
 const api = acquireVsCodeApi();
-document.getElementById('save').onclick = () => api.postMessage(document.getElementById('text').value);
+document.addEventListener('click', (event) => {
+  const el = event.target.closest('[data-action], [data-open]');
+  if (!el) return;
+  event.preventDefault();
+  api.postMessage({ action: el.dataset.action || 'open', id: el.dataset.open,
+    text: document.getElementById('text').value });
+});
 </script></body></html>`;
-    panel.webview.onDidReceiveMessage((text) => run(async () => {
-      await note(target, 'set', text); // On failure the panel stays open with the text.
-      panel.dispose();
-    }));
+  }
+
+  async function onMessage({ action, id, text }) {
+    if (action === 'open') {
+      const place = panel.places[Number(id)];
+      const doc = await vscode.workspace.openTextDocument(path.join(current.root, place.file));
+      const position = new vscode.Position(place.line - 1, 0);
+      await vscode.window.showTextDocument(doc,
+        { viewColumn: vscode.ViewColumn.One, selection: new vscode.Range(position, position) });
+      return;
+    }
+    if (action === 'delete') {
+      const answer = await vscode.window.showWarningMessage(
+        `Delete the explanation of ${current.name}?`, { modal: true }, 'Delete');
+      if (answer !== 'Delete') return;
+    }
+    await note(current, action, action === 'set' ? text : '');
+    await render();
+    markAll();
+  }
+
+  const open = (target) => run(async () => {
+    current = target;
+    if (!panel) {
+      panel = vscode.window.createWebviewPanel('codemap', 'codemap',
+        { viewColumn: vscode.ViewColumn.Beside, preserveFocus: false }, { enableScripts: true, retainContextWhenHidden: true });
+      panel.onDidDispose(() => { panel = undefined; });
+      panel.webview.onDidReceiveMessage((message) => run(() => onMessage(message)));
+    }
+    await render();
+    panel.reveal(undefined, false);
   });
 
   const remove = (target) => run(async () => {
     const answer = await vscode.window.showWarningMessage(
       `Delete the explanation of ${target.name}?`, { modal: true }, 'Delete');
     if (answer === 'Delete') await note(target, 'delete');
-  });
-
-  const why = (target) => run(async () => {
-    const content = await codemap(target.root, ['explain', target.name]);
-    const doc = await vscode.workspace.openTextDocument({ content });
-    await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: true });
   });
 
   const find = async () => {
@@ -179,10 +232,9 @@ document.getElementById('save').onclick = () => api.postMessage(document.getElem
   context.subscriptions.push(
     marker, hover, selection,
     vscode.commands.registerCommand('codemap.show', show),
-    vscode.commands.registerCommand('codemap.edit', edit),
+    vscode.commands.registerCommand('codemap.edit', open),
     vscode.commands.registerCommand('codemap.delete', remove),
     vscode.commands.registerCommand('codemap.approve', (target) => run(() => note(target, 'approve'))),
-    vscode.commands.registerCommand('codemap.why', why),
     vscode.commands.registerCommand('codemap.find', find),
     vscode.window.onDidChangeVisibleTextEditors(markAll),
     vscode.workspace.onDidSaveTextDocument(markAll),

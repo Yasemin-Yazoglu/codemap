@@ -334,3 +334,17 @@ fn notes_are_flagged_when_the_code_changes() {
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn uses_lists_the_places_that_need_a_component() {
+    let uses = codemap_cli::notes::uses(
+        &indexed(),
+        &fixture(),
+        "components/CustomTooltip.tsx",
+        "CustomTooltip",
+    )
+    .unwrap();
+    assert_eq!(uses[0]["name"], "AnalysisChart");
+    assert_eq!(uses[0]["usedBy"][0]["name"], "AnalysisPage");
+    assert_eq!(uses[0]["usedBy"][0]["pages"][0], "/analysis");
+}
