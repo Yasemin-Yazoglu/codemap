@@ -1,6 +1,6 @@
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
-use codemap_cli::{indexer, report};
+use codemap_cli::{explain, find, indexer, notes, report};
 use codemap_core::store::Store;
 use std::path::PathBuf;
 
@@ -21,27 +21,49 @@ enum Command {
     /// List App Router routes with their layouts and route-handler methods.
     Routes,
     /// Show where a function, component or variable is defined and who imports it.
-    Show {
-        name: String,
-    },
+    Show { name: String },
     /// Show the JSX render structure of a component.
-    Tree {
-        name: String,
-    },
+    Tree { name: String },
 
-    Usages {
-        name: String,
-    },
+    /// Show where a component is rendered, up to its route.
+    Usages { name: String },
 
     /// Show which props a component receives and where the values come from.
-    Props {
-        name: String,
+    Props { name: String },
+
+    /// What is it, what does it do, where is it used?
+    Explain { name: String },
+
+    /// Find the code for a change described in plain English.
+    Find {
+        #[arg(required = true)]
+        question: Vec<String>,
+    },
+
+    /// List components, hooks and functions without a doc comment.
+    Undocumented,
+
+    /// Hand-written explanations (JSON output, used by the editor extension).
+    Note {
+        action: NoteAction,
+        /// Path relative to the project root.
+        file: String,
+        /// Function or component name (not needed for `list`).
+        name: Option<String>,
     },
 
     /// Show everything that gets rendered for a route.
-    Flow {
-        url: String,
-    },
+    Flow { url: String },
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum NoteAction {
+    Get,
+    /// Reads the text from standard input.
+    Set,
+    Approve,
+    Delete,
+    List,
 }
 
 fn open_store(root: &std::path::Path) -> Result<Store> {
@@ -84,6 +106,23 @@ fn main() -> Result<()> {
         Command::Tree { name } => print!("{}", report::tree(&store, &name)?),
         Command::Usages { name } => print!("{}", report::usages(&store, &name)?),
         Command::Props { name } => print!("{}", report::props(&store, &name)?),
+        Command::Explain { name } => print!("{}", explain::explain(&store, &root, &name)?),
+        Command::Find { question } => print!("{}", find::find(&store, &root, &question.join(" "))?),
+        Command::Undocumented => print!("{}", explain::undocumented(&store)?),
+        Command::Note { action, file, name } => {
+            let name = || name.as_deref().context("this action needs a function name");
+            let result = match action {
+                NoteAction::Get => notes::get(&store, &root, &file, name()?)?,
+                NoteAction::Set => {
+                    let text = std::io::read_to_string(std::io::stdin())?;
+                    notes::set(&store, &root, &file, name()?, &text)?
+                }
+                NoteAction::Approve => notes::approve(&store, &root, &file, name()?)?,
+                NoteAction::Delete => notes::delete(&store, &root, &file, name()?)?,
+                NoteAction::List => notes::list(&store, &root, &file)?,
+            };
+            println!("{result}");
+        }
         Command::Flow { url } => print!("{}", report::flow(&store, &url)?),
     }
     Ok(())

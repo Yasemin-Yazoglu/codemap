@@ -215,3 +215,122 @@ fn props_traces_local_variables() {
     assert!(out.contains("receipts = await getReceipts()"));
     assert!(out.contains("getReceipts  -> lib/db.ts"));
 }
+
+#[test]
+fn explains_finds_and_traces_props_to_the_parent() {
+    let dir = std::env::temp_dir().join(format!("codemap-find-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("app/analytics")).unwrap();
+    std::fs::create_dir_all(dir.join("components")).unwrap();
+    let write = |path: &str, code: &str| std::fs::write(dir.join(path), code).unwrap();
+    write(
+        "components/Graph.tsx",
+        "/** Shared chart. */\nexport default function Graph({ ticks }) {\n  return <XAxis ticks={ticks} />;\n}\n",
+    );
+    write(
+        "components/Series.tsx",
+        "import Graph from \"./Graph\";\nexport function Series({ expenses }) {\n  const [period] = useState(\"month\");\n  const weekTicks = pick(expenses);\n  return <Graph ticks={weekTicks} />;\n}\n",
+    );
+    write(
+        "app/analytics/page.tsx",
+        "import { Series } from \"../../components/Series\";\nexport default function Page() {\n  const expenses = load();\n  return <Series expenses={expenses} />;\n}\n",
+    );
+
+    let mut store = Store::open_in_memory().unwrap();
+    indexer::index_project(&dir, &mut store).unwrap();
+
+    let explained = codemap_cli::explain::explain(&store, &dir, "Graph").unwrap();
+    assert!(explained.contains("Shared chart."), "{explained}");
+    assert!(explained.contains("Needed by Series"), "{explained}");
+
+    let series = codemap_cli::explain::explain(&store, &dir, "Series").unwrap();
+    assert!(series.contains("useState (line 3)"), "{series}");
+
+    let found = codemap_cli::find::find(
+        &store,
+        &dir,
+        "I want to adjust the x-axis ticks of the chart on the analytics page",
+    )
+    .unwrap();
+    println!("{found}");
+    assert!(found.contains("Searching only the page /analytics"));
+    assert!(found.contains("components/Graph.tsx:3"));
+    assert!(found.contains("variable weekTicks in Series"));
+
+    let props = report::props(&store, "Series").unwrap();
+    println!("{props}");
+    assert!(props.contains("expenses = load()"), "{props}");
+    let graph = report::props(&store, "Graph").unwrap();
+    println!("{graph}");
+    assert!(graph.contains("expenses <- Page"), "{graph}");
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn explains_why_a_function_exists() {
+    let out = codemap_cli::explain::explain(&indexed(), &fixture(), "buildMonthlyData").unwrap();
+    println!("{out}");
+    assert!(out.contains("Needed by AnalysisPage"), "{out}");
+    assert!(out.contains("passed to <AnalysisChart data>"), "{out}");
+    assert!(out.contains("shown on page /analysis"), "{out}");
+}
+
+#[test]
+fn notes_are_flagged_when_the_code_changes() {
+    use codemap_cli::notes;
+    let dir = std::env::temp_dir().join(format!("codemap-notes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("app")).unwrap();
+    let write = |path: &str, code: &str| std::fs::write(dir.join(path), code).unwrap();
+    write(
+        "app/sum.ts",
+        "export function sum(a, b) {\n  return a + b;\n}\n",
+    );
+    write(
+        "app/page.tsx",
+        "import { sum } from \"./sum\";\nexport default function Page() { return <p>{sum(1, 2)}</p>; }\n",
+    );
+    let mut store = Store::open_in_memory().unwrap();
+    indexer::index_project(&dir, &mut store).unwrap();
+
+    // Added from a usage site, stored on the definition.
+    let added = notes::set(&store, &dir, "app/page.tsx", "sum", "Adds two prices.\n").unwrap();
+    assert_eq!(added["file"], "app/sum.ts");
+    assert_eq!(added["stale"], false);
+
+    // Formatting alone is not a change.
+    write(
+        "app/sum.ts",
+        "export function sum(a, b) {\n      return a + b;\n}\n",
+    );
+    indexer::index_project(&dir, &mut store).unwrap();
+    assert_eq!(
+        notes::get(&store, &dir, "app/sum.ts", "sum").unwrap()["stale"],
+        false
+    );
+
+    write(
+        "app/sum.ts",
+        "export function sum(a, b) {\n  return a - b;\n}\n",
+    );
+    indexer::index_project(&dir, &mut store).unwrap();
+    assert_eq!(
+        notes::list(&store, &dir, "app/sum.ts").unwrap()[0]["stale"],
+        true
+    );
+
+    let approved = notes::approve(&store, &dir, "app/sum.ts", "sum").unwrap();
+    assert_eq!(approved["stale"], false);
+    assert_eq!(approved["text"], "Adds two prices.");
+
+    assert!(notes::set(&store, &dir, "app/sum.ts", "sum", "  ").is_err());
+    let deleted = notes::delete(&store, &dir, "app/sum.ts", "sum").unwrap();
+    assert!(deleted["text"].is_null());
+
+    // A broken notes file must not be overwritten.
+    write("codemap-notes.json", "<<<<<<< merge conflict");
+    assert!(notes::set(&store, &dir, "app/sum.ts", "sum", "x").is_err());
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}

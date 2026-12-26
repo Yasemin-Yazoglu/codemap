@@ -32,6 +32,8 @@ pub fn extract(path: &str, source: &str) -> Result<FileIndex> {
         pending: Vec::new(),
         jsx: Vec::new(),
         locals: Vec::new(),
+        docs: Vec::new(),
+        hooks: Vec::new(),
     };
     for i in 0..root.named_child_count() {
         let Some(node) = root.named_child(i) else {
@@ -47,6 +49,10 @@ pub fn extract(path: &str, source: &str) -> Result<FileIndex> {
         ex.extract_jsx(node, None, None, owner);
         if let Some(owner) = owner {
             ex.extract_locals(node, owner, false);
+            ex.extract_hooks(node, owner);
+            if let Some(doc) = node.prev_named_sibling().and_then(|c| ex.doc_text(c)) {
+                ex.docs.push((owner, doc));
+            }
         }
     }
     ex.apply_pending();
@@ -59,6 +65,8 @@ pub fn extract(path: &str, source: &str) -> Result<FileIndex> {
         imports: ex.imports,
         jsx: ex.jsx,
         locals: ex.locals,
+        docs: ex.docs,
+        hooks: ex.hooks,
     })
 }
 
@@ -108,6 +116,8 @@ struct Extractor<'a> {
     pending: Vec<(String, String)>,
     jsx: Vec<JsxElement>,
     locals: Vec<LocalVar>,
+    docs: Vec<(usize, String)>,
+    hooks: Vec<HookCall>,
 }
 
 impl<'a> Extractor<'a> {
@@ -482,6 +492,39 @@ impl<'a> Extractor<'a> {
         }
     }
 
+    /// The text of a `/** ... */` comment, without the comment markers.
+    fn doc_text(&self, node: Node) -> Option<String> {
+        if node.kind() != "comment" {
+            return None;
+        }
+        let body = self.text(node).strip_prefix("/**")?.strip_suffix("*/")?;
+        let lines: Vec<&str> = body
+            .lines()
+            .map(|l| l.trim().trim_start_matches('*').trim())
+            .filter(|l| !l.is_empty())
+            .collect();
+        (!lines.is_empty()).then(|| lines.join("\n"))
+    }
+
+    fn extract_hooks(&mut self, node: Node, owner: usize) {
+        if node.kind() == "call_expression" {
+            if let Some(callee) = node.child_by_field_name("function") {
+                let name = self.text(callee);
+                if function_kind(name) == SymbolKind::Hook {
+                    self.hooks.push(HookCall {
+                        name: name.to_string(),
+                        line: node.start_position().row as u32 + 1,
+                        owner,
+                    });
+                }
+            }
+        }
+        let mut cursor = node.walk();
+        for child in node.children(&mut cursor) {
+            self.extract_hooks(child, owner);
+        }
+    }
+
     /// Auch `const { a } = ...` und `const [a, b] = ...`
     fn pattern_names(&mut self, node: Node, value: &str, owner: usize) {
         if matches!(
@@ -493,6 +536,7 @@ impl<'a> Extractor<'a> {
                 name,
                 value: value.to_string(),
                 owner,
+                line: node.start_position().row as u32 + 1,
             });
         }
         let mut cursor = node.walk();

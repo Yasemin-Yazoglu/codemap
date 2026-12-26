@@ -107,6 +107,9 @@ pub struct FileIndex {
     pub imports: Vec<Import>,
     pub jsx: Vec<JsxElement>,
     pub locals: Vec<LocalVar>,
+    /// `(symbol index, text)` of `/** ... */` comments.
+    pub docs: Vec<(usize, String)>,
+    pub hooks: Vec<HookCall>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -143,6 +146,14 @@ pub struct JsxElement {
 pub struct LocalVar {
     pub name: String,
     pub value: String,
+    pub owner: usize,
+    pub line: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HookCall {
+    pub name: String,
+    pub line: u32,
     pub owner: usize,
 }
 

@@ -487,8 +487,49 @@ fn write_sources(
             match store.import_target(&u.file, ident)? {
                 Some(ImportTarget::Project(path)) => writeln!(out, "{indent}{ident}  -> {path}")?,
                 Some(ImportTarget::Package(pkg)) => writeln!(out, "{indent}{ident}  -> {pkg}")?,
-                None => {}
+                None => write_from_parent(out, store, u, ident, depth, seen)?,
             }
+        }
+    }
+    Ok(())
+}
+
+/// `ident` is neither local nor imported: maybe a prop that a parent passes in.
+fn write_from_parent(
+    out: &mut String,
+    store: &Store,
+    u: &JsxUsage,
+    ident: &str,
+    depth: usize,
+    seen: &mut HashSet<String>,
+) -> Result<()> {
+    let owner = store
+        .symbols_of_file(&u.file)?
+        .into_iter()
+        .find(|s| s.start_line == u.owner_start_line);
+    let Some(owner) = owner else { return Ok(()) };
+    for parent in store.jsx_usages(&u.file, &owner.name, owner.is_default)? {
+        for prop in store.jsx_props(parent.element_id)? {
+            let JsxProp::Attribute(a) = prop else {
+                continue;
+            };
+            let AttrValue::JsxExpression(value) = a.value else {
+                continue;
+            };
+            if a.name != ident || !seen.insert(format!("{}:{ident}", parent.element_id)) {
+                continue;
+            }
+            writeln!(
+                out,
+                "{}{ident} <- {} {}:{}  {{{value}}}",
+                "  ".repeat(depth),
+                parent.owner,
+                parent.file,
+                parent.line
+            )?;
+            // Names mean something else in the parent's file, so start fresh.
+            let mut inner = HashSet::new();
+            write_sources(out, store, &parent, &value, depth + 1, &mut inner)?;
         }
     }
     Ok(())

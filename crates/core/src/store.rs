@@ -5,7 +5,7 @@ use rusqlite::{params, Connection};
 use std::collections::HashSet;
 use std::path::Path;
 
-const SCHEMA_VERSION: &str = "3";
+const SCHEMA_VERSION: &str = "4";
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -19,7 +19,17 @@ CREATE TABLE IF NOT EXISTS symbols (
     start_line INTEGER NOT NULL, end_line INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_symbols_name ON symbols(name);
 CREATE INDEX IF NOT EXISTS idx_symbols_file ON symbols(file);
+CREATE TABLE IF NOT EXISTS docs (
+    owner INTEGER PRIMARY KEY REFERENCES symbols(id) ON DELETE CASCADE,
+    text TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS hooks (
+    name TEXT NOT NULL,
+    line INTEGER NOT NULL,
+    owner INTEGER NOT NULL REFERENCES symbols(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS locals (
+    line INTEGER NOT NULL,
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
     value TEXT NOT NULL,
@@ -74,6 +84,8 @@ DROP TABLE IF EXISTS import_specifiers;
 DROP TABLE IF EXISTS imports;
 DROP TABLE IF EXISTS jsx_props;
 DROP TABLE IF EXISTS jsx_elements;
+DROP TABLE IF EXISTS docs;
+DROP TABLE IF EXISTS hooks;
 DROP TABLE IF EXISTS locals;
 DROP TABLE IF EXISTS symbols; 
 DROP TABLE IF EXISTS files; 
@@ -119,6 +131,18 @@ pub struct JsxUsage {
 
 /// (Quelle, aufgelöster Pfad, importierter Name, Mitglied)
 type ImportRow = (String, Option<String>, String, Option<String>);
+
+/// A local variable inside a top-level declaration.
+pub struct LocalRow {
+    pub file: String,
+    pub owner: String,
+    pub name: String,
+    pub value: String,
+    pub line: u32,
+}
+
+/// `(file, owner, element name, line, id)`
+pub type ElementRow = (String, String, String, u32, i64);
 
 pub struct Store {
     conn: Connection,
@@ -290,8 +314,20 @@ impl Store {
         }
         for l in &f.locals {
             tx.execute(
-                "INSERT INTO locals(name, value, owner) VALUES (?1, ?2, ?3)",
-                params![l.name, l.value, symbol_ids[l.owner]],
+                "INSERT INTO locals(name, value, owner, line) VALUES (?1, ?2, ?3, ?4)",
+                params![l.name, l.value, symbol_ids[l.owner], l.line],
+            )?;
+        }
+        for (owner, text) in &f.docs {
+            tx.execute(
+                "INSERT INTO docs(owner, text) VALUES (?1, ?2)",
+                params![symbol_ids[*owner], text],
+            )?;
+        }
+        for h in &f.hooks {
+            tx.execute(
+                "INSERT INTO hooks(name, line, owner) VALUES (?1, ?2, ?3)",
+                params![h.name, h.line, symbol_ids[h.owner]],
             )?;
         }
         tx.commit()?;
@@ -600,6 +636,56 @@ impl Store {
                 start_line: r.get(4)?,
                 end_line: r.get(5)?,
             })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn doc_of(&self, file: &str, start_line: u32) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT d.text FROM docs d JOIN symbols s ON s.id = d.owner
+                 WHERE s.file = ?1 AND s.start_line = ?2",
+                params![file, start_line],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn hooks_of(&self, file: &str, start_line: u32) -> Result<Vec<(String, u32)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT h.name, h.line FROM hooks h JOIN symbols s ON s.id = h.owner
+             WHERE s.file = ?1 AND s.start_line = ?2 ORDER BY h.line",
+        )?;
+        let rows = stmt.query_map(params![file, start_line], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn all_locals(&self) -> Result<Vec<LocalRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT s.file, s.name, l.name, l.value, l.line
+             FROM locals l JOIN symbols s ON s.id = l.owner ORDER BY s.file, l.line",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(LocalRow {
+                file: r.get(0)?,
+                owner: r.get(1)?,
+                name: r.get(2)?,
+                value: r.get(3)?,
+                line: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Every JSX element as `(file, owner, element name, line, id)`.
+    pub fn all_elements(&self) -> Result<Vec<ElementRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT s.file, s.name, e.name, e.line, e.id
+             FROM jsx_elements e JOIN symbols s ON s.id = e.owner ORDER BY s.file, e.idx",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
